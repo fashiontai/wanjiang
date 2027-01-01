@@ -395,6 +395,11 @@ test('旧记录没有初始化字段：项目当作没填，工作树当作已�
   const at = { seq: 1, at: 0, taskId: null, agentId: null };
   const old = [
     { type: 'task.created', task: { id: 'N-1' }, ...at },
+    {
+      type: 'agent.saved',
+      agent: { id: 'lead', motto: '自动拆任务在第三阶段开放' },
+      ...at,
+    },
     { type: 'project.saved', project: { id: 'p' }, ...at },
     { type: 'worktree.created', worktree: { id: 'w' }, ...at },
   ] as unknown as WorkEvent[];
@@ -403,6 +408,8 @@ test('旧记录没有初始化字段：项目当作没填，工作树当作已�
   assert.equal(s.worktrees[0].setup, '');
   assert.equal(s.projects[0].fenced, true);
   assert.equal(s.tasks[0].verify, '');
+  assert.equal(s.tasks[0].kind, 'build');
+  assert.equal(s.agents.find((a) => a.id === 'lead')!.motto, '派活，不写代码');
 });
 
 /** 让引擎做完一轮，并在工作树里留下改动 */
@@ -711,6 +718,157 @@ test('评审期间使用者说的话留给开发者；重跑时服务停止，�
   await answer(r, []);
   assert.match((await until(() => other.runs[2])).input.text, /顺便加一句/);
   await other.w.shutdown();
+});
+
+const planned = (items: object[]) =>
+  '```json\n' + JSON.stringify({ summary: '这样拆', tasks: items }) + '\n```';
+const part = (id: string, more: object = {}) => ({
+  id,
+  title: `做 ${id}`,
+  description: '说明',
+  assignee: '开发 1',
+  deps: [],
+  acceptance: ['能用'],
+  scope: [`src/${id}`],
+  verify: { command: 'true' },
+  risk: 'low',
+  ...more,
+});
+const planning = async (goal = '做个大功能') => {
+  const all = await withReviewer();
+  const plan = (from = all.w) =>
+    from.state.approvals.find((a) => a.kind === 'plan' && a.status === 'pending');
+  const { id } = all.w.createPlan({
+    goal,
+    description: '细节',
+    groupId: 'default',
+    projectId: all.projectId,
+  });
+  const deliver = (run: (typeof all.runs)[number], items: object[]) => {
+    run.hooks.started();
+    run.hooks.acked();
+    const raw = planned(items);
+    run.hooks.say(raw, raw);
+    run.end();
+  };
+  return { ...all, id, plan, deliver };
+};
+
+test('拆解：主管只读代码，确认前不建任务，确认后按顺序一个一个做', async () => {
+  const { w, runs, task, id, plan, deliver, projectId } = await planning();
+  const lead = await until(() => runs[0]);
+  assert.equal(lead.input.permission, 'read');
+  assert.match(lead.input.text, /做个大功能[\s\S]*开发 1/);
+  assert.doesNotMatch(lead.input.text, /审查 1/);
+  deliver(lead, [
+    part('B', { deps: ['A'] }),
+    part('A'),
+    part('C', { verify: { manual: '看文案' } }),
+  ]);
+  const a = await until(() => plan());
+  assert.equal(task(id).stage, 'planned');
+  assert.equal(w.state.tasks.length, 1);
+  assert.throws(() => w.decide(a.id, true), /打开方案/);
+
+  const edited = structuredClone(a.plan!);
+  edited.items[0].title = '改过的标题';
+  await w.confirmPlan(a.id, edited);
+  const [, first, second, third] = w.state.tasks;
+  assert.deepEqual(
+    [first, second, third].map((t) => t.title),
+    ['做 A', '改过的标题', '做 C'],
+  );
+  assert.deepEqual(second.deps, [first.id]);
+  assert.equal(first.planId, id);
+  assert.equal(task(id).state, 'finished');
+  // 拆解不算交付，只读的工作树也收掉了
+  assert.equal(task(id).deliveredAt, null);
+  assert.equal(
+    w.state.worktrees.some((x) => x.taskId === id),
+    false,
+  );
+  await assert.rejects(w.confirmPlan(a.id, edited), /失效/);
+
+  await finish(await until(() => runs[1]), '好\n');
+  await until(() => task(first.id).stage === 'review');
+  // 要等前面任务的不自动开工，先做没有依赖的
+  await finish(await until(() => runs[2]), '好\n');
+  await until(() => task(third.id).stage === 'review');
+  assert.equal(task(second.id).state, 'queued');
+  assert.deepEqual(task(third.id).requires, ['human']);
+  w.looked(third.id);
+  assert.ok(task(third.id).evidence[0].ok);
+  w.unblock(second.id);
+  assert.match((await until(() => runs[3])).input.text, /改过的标题/);
+  assert.throws(() => w.unblock(first.id), /不需要/);
+  assert.equal(projectId, task(second.id).projectId);
+  await w.shutdown();
+});
+
+test('拆解：不合格的方案让主管重交，再不行仍给使用者改；交不出来就失败', async () => {
+  const { w, runs, task, id, plan, deliver } = await planning();
+  deliver(await until(() => runs[0]), [part('A', { assignee: '没这个人' })]);
+  const second = await until(() => runs[1]);
+  assert.match(second.input.text, /没这个人[\s\S]*开发 1/);
+  assert.equal(second.input.sessionId, 's-1');
+  deliver(second, [part('A', { deps: ['B'] }), part('B', { deps: ['A'] })]);
+  const third = await until(() => runs[2]);
+  assert.match(third.input.text, /互相等待/);
+  deliver(third, [part('A', { verify: {} })]);
+  const a = await until(() => plan());
+  await assert.rejects(w.confirmPlan(a.id, a.plan!), /怎么验证/);
+  assert.equal(w.state.tasks.length, 1);
+
+  await w.send(id, '拆成一个就行');
+  assert.equal(w.state.approvals.find((x) => x.id === a.id)!.status, 'expired');
+  const again = await until(() => runs[3]);
+  assert.match(again.input.text, /希望这样改[\s\S]*拆成一个就行/);
+  deliver(again, [part('A')]);
+  const b = await until(() => plan());
+  w.decide(b.id, false);
+  assert.equal(task(id).state, 'cancelled');
+  await until(() => !w.state.worktrees.length);
+
+  const next = w.createPlan({
+    goal: 'x',
+    description: '',
+    groupId: 'default',
+    projectId: task(id).projectId,
+  });
+  for (const n of [4, 5, 6]) {
+    const r = await until(() => runs[n]);
+    r.hooks.say('没法拆', '没法拆');
+    r.end();
+  }
+  await until(() => task(next.id).state === 'failed');
+  assert.match(task(next.id).error!, /没有交回/);
+  await w.shutdown();
+});
+
+test('拆解：等确认时服务重启，方案还在；拆到一半重启可以恢复', async () => {
+  const { w, open, runs, task, id, plan, deliver } = await planning();
+  const lead = await until(() => runs[0]);
+  lead.hooks.started();
+  lead.hooks.acked();
+  await w.shutdown();
+  const back = await open();
+  assert.equal(task(id, back).state, 'interrupted');
+  back.resume(id);
+  const more = await until(() => runs[1]);
+  assert.equal(more.input.sessionId, 's-1');
+  assert.match(more.input.text, /继续拆解/);
+  deliver(more, [part('A')]);
+  await until(() => plan(back));
+  await back.shutdown();
+  const last = await open();
+  assert.equal(task(id, last).state, 'waiting');
+  await last.confirmPlan(plan(last)!.id, { ...plan(last)!.plan!, review: true });
+  // 每个任务都评审，自动选一位审查成员
+  assert.equal(
+    last.state.agents.find((a) => a.id === last.state.tasks[1].reviewerId)?.name,
+    '审查 1',
+  );
+  await last.shutdown();
 });
 
 test('接口：令牌、来源和访问地址都要对，断线后按序号补发', async () => {

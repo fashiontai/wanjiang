@@ -33,7 +33,8 @@ export type Role = 'lead' | 'explorer' | 'builder' | 'tester' | 'reviewer' | 're
 export type Shape = 'circle' | 'square' | 'hex' | 'arch' | 'shield' | 'diamond' | 'plus' | 'house';
 export type Permission = 'read' | 'write' | 'ask';
 export type Risk = 'low' | 'high';
-export type EvidenceKind = 'test' | 'shot' | 'video' | 'review';
+/** human 是使用者亲自看过 */
+export type EvidenceKind = 'test' | 'shot' | 'video' | 'review' | 'human';
 export type ApprovalKind = 'plan' | 'danger' | 'delivery';
 export type RetryMode = 'continue' | 'fresh';
 export type LogLevel = 'info' | 'cmd' | 'ok' | 'warn' | 'error';
@@ -219,15 +220,29 @@ export interface Task {
   findings: Finding[];
   /** 平台自动退回过几轮。使用者重新开口后从 0 算起 */
   rounds: number;
+  /** plan 是主管在拆解，不改代码，也不算交付 */
+  kind: 'build' | 'plan';
+  /** 由哪次拆解产生，直接下达的为 null */
+  planId: string | null;
+  /** 需要使用者亲自看什么，空字符串表示不需要 */
+  manual: string;
+  /** 要等前面任务的，由使用者确认前面的改动已经就位后放行 */
+  released: boolean;
 }
 
 export interface PlanItem {
   id: string;
   title: string;
+  /** 执行的 Agent 看不到拆解过程，要单独拿出来也能看懂 */
+  description: string;
   assigneeId: string;
   deps: string[];
-  acceptance: string;
-  scope: string;
+  acceptance: string[];
+  /** 仓库里的相对路径 */
+  scope: string[];
+  /** 怎么验证，二选一：一条命令，或者需要使用者看什么 */
+  verify: string;
+  manual: string;
   risk: Risk;
 }
 
@@ -235,6 +250,10 @@ export interface Plan {
   goal: string;
   groupId: string;
   projectId: string;
+  /** 主管对拆法的说明 */
+  summary: string;
+  /** 每个任务做完都评审 */
+  review: boolean;
   items: PlanItem[];
 }
 
@@ -340,6 +359,7 @@ export type EventBody =
   | { type: 'review'; review: Review; findings: Finding[] }
   | { type: 'finding'; id: string; patch: Partial<Finding> }
   | { type: 'round'; count: number }
+  | { type: 'task.released' }
   | { type: 'engine.changed'; id: EngineId; patch: EnginePatch }
   | { type: 'limit.changed'; limit: number }
   | { type: 'project.saved'; project: Project }

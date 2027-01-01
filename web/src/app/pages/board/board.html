@@ -151,7 +151,7 @@
                             >
                               {{
                                 v.state === 'none'
-                                  ? z.live.unverified
+                                  ? z.verify.pending(v.kinds)
                                   : z.verify.verdict(v.state === 'passed', v.kinds)
                               }}
                             </span>

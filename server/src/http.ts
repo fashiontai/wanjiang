@@ -9,11 +9,12 @@ import type {
   EngineId,
   EnginePatch,
   GroupDraft,
+  Plan,
   RetryMode,
   WorkEvent,
 } from '../../shared/model.ts';
 import { messageOf, UserError } from './errors.ts';
-import type { NewTask, ProjectPatch, Workshop } from './workshop.ts';
+import type { NewPlan, NewTask, ProjectPatch, Workshop } from './workshop.ts';
 
 const SNAPSHOT_EVENTS = 5000;
 const COOKIE = 'qunjiang';
@@ -35,6 +36,10 @@ const obj = <T>(b: Body, key: string) => {
 /** 界面能下达的全部命令 */
 const commands: Record<string, (w: Workshop, b: Body) => unknown> = {
   createTask: (w, b) => w.createTask(obj<NewTask>(b, 'task')),
+  createPlan: (w, b) => w.createPlan(obj<NewPlan>(b, 'plan')),
+  confirmPlan: (w, b) => w.confirmPlan(str(b, 'approvalId'), obj<Plan>(b, 'plan')),
+  unblock: (w, b) => w.unblock(str(b, 'taskId')),
+  looked: (w, b) => w.looked(str(b, 'taskId')),
   pause: (w, b) => w.pause(str(b, 'taskId')),
   resume: (w, b) => w.resume(str(b, 'taskId')),
   cancel: (w, b) => w.cancel(str(b, 'taskId')),

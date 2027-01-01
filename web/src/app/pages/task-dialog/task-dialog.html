@@ -4,6 +4,16 @@
   } @else {
     <form id="direct-task" class="grid gap-4" (submit)="submit($event)">
       <div>
+        <h3 class="label">{{ t.mode }}</h3>
+        <q-radios
+          class="grid-cols-2"
+          [label]="t.mode"
+          [options]="modes"
+          [value]="mode()"
+          (valueChange)="mode.set($event)"
+        />
+      </div>
+      <div>
         <label class="label" for="d-title">{{ t.goal }}</label>
         <input
           #ti
@@ -26,77 +36,102 @@
           [placeholder]="t.morePlaceholder"
         ></textarea>
       </div>
-      <div>
-        <h3 class="label">{{ t.acceptance }}</h3>
-        <q-list-editor [label]="t.acceptance" [(items)]="acceptance" />
-      </div>
-      <div>
-        <label class="label" for="d-verify">{{ t.verify }}</label>
-        <input
-          #ve
-          id="d-verify"
-          class="field font-mono"
-          [value]="verify()"
-          (input)="verify.set(ve.value)"
-          [placeholder]="v.placeholder"
-          aria-describedby="d-verify-note"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <p id="d-verify-note" class="mt-1.5 text-xs text-dim">{{ t.verifyNote }}</p>
-      </div>
-      <div>
-        <label class="label" for="d-reviewer">{{ t.reviewer }}</label>
-        @if (reviewers().length > 1) {
-          <q-select
-            inputId="d-reviewer"
-            [options]="reviewers()"
-            [value]="reviewerId()"
-            (valueChange)="reviewerId.set($event)"
-          />
-          <p class="mt-1.5 text-xs text-dim">{{ t.reviewerNote }}</p>
-        } @else {
-          <p class="text-sm text-dim">{{ r.noReviewer }}</p>
-        }
-      </div>
-      <div class="grid grid-cols-3 gap-4">
+      @if (mode() === 'lead') {
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="label" for="d-group">{{ t.group }}</label>
+            <q-select
+              inputId="d-group"
+              [options]="groups()"
+              [value]="groupId()"
+              (valueChange)="groupId.set($event)"
+            />
+          </div>
+          <div>
+            <label class="label" for="d-project-plan">{{ t.project }}</label>
+            <q-select
+              inputId="d-project-plan"
+              [options]="projects()"
+              [value]="projectId()"
+              (valueChange)="projectId.set($event)"
+            />
+          </div>
+        </div>
+      } @else {
         <div>
-          <label class="label" for="d-project">{{ t.project }}</label>
-          <q-select
-            inputId="d-project"
-            [options]="projects()"
-            [value]="projectId()"
-            (valueChange)="projectId.set($event)"
-          />
+          <h3 class="label">{{ t.acceptance }}</h3>
+          <q-list-editor [label]="t.acceptance" [(items)]="acceptance" />
         </div>
         <div>
-          <label class="label" for="d-agent">{{ t.agent }}</label>
-          <q-select
-            inputId="d-agent"
-            [options]="crew()"
-            [value]="agentId()"
-            (valueChange)="agentId.set($event)"
-          />
-        </div>
-        <div>
-          <label class="label" for="d-scope">{{ t.scope }}</label>
+          <label class="label" for="d-verify">{{ t.verify }}</label>
           <input
-            #sc
-            id="d-scope"
+            #ve
+            id="d-verify"
             class="field font-mono"
-            [value]="scope()"
-            (input)="scope.set(sc.value)"
-            [placeholder]="t.scopePlaceholder"
+            [value]="verify()"
+            (input)="verify.set(ve.value)"
+            [placeholder]="v.placeholder"
+            aria-describedby="d-verify-note"
+            autocomplete="off"
+            spellcheck="false"
           />
+          <p id="d-verify-note" class="mt-1.5 text-xs text-dim">{{ t.verifyNote }}</p>
         </div>
-      </div>
+        <div>
+          <label class="label" for="d-reviewer">{{ t.reviewer }}</label>
+          @if (reviewers().length > 1) {
+            <q-select
+              inputId="d-reviewer"
+              [options]="reviewers()"
+              [value]="reviewerId()"
+              (valueChange)="reviewerId.set($event)"
+            />
+            <p class="mt-1.5 text-xs text-dim">{{ t.reviewerNote }}</p>
+          } @else {
+            <p class="text-sm text-dim">{{ r.noReviewer }}</p>
+          }
+        </div>
+        <div class="grid grid-cols-3 gap-4">
+          <div>
+            <label class="label" for="d-project">{{ t.project }}</label>
+            <q-select
+              inputId="d-project"
+              [options]="projects()"
+              [value]="projectId()"
+              (valueChange)="projectId.set($event)"
+            />
+          </div>
+          <div>
+            <label class="label" for="d-agent">{{ t.agent }}</label>
+            <q-select
+              inputId="d-agent"
+              [options]="crew()"
+              [value]="agentId()"
+              (valueChange)="agentId.set($event)"
+            />
+          </div>
+          <div>
+            <label class="label" for="d-scope">{{ t.scope }}</label>
+            <input
+              #sc
+              id="d-scope"
+              class="field font-mono"
+              [value]="scope()"
+              (input)="scope.set(sc.value)"
+              [placeholder]="t.scopePlaceholder"
+            />
+          </div>
+        </div>
+      }
     </form>
   }
   <div foot class="flex w-full items-center gap-3">
-    <span class="mr-auto text-sm text-dim">{{ projects().length ? t.note : '' }}</span>
+    <span class="mr-auto text-sm text-dim">
+      {{ projects().length ? (mode() === 'lead' ? t.planNote : t.note) : '' }}
+    </span>
     @if (projects().length) {
       <button type="submit" form="direct-task" class="btn btn-primary" [disabled]="!ready()">
-        {{ t.start }}
+        {{ mode() === 'lead' ? t.plan : t.start }}
       </button>
     } @else {
       <a routerLink="/worktrees" (click)="ref.close()" class="btn btn-primary">

@@ -8,6 +8,7 @@ import {
   EnginePatch,
   EngineStatus,
   EventBody,
+  EvidenceKind,
   GroupDraft,
   Plan,
   RetryMode,
@@ -183,7 +184,7 @@ export class DemoWorkbench extends Workbench {
       this.emit({ type: 'memory.added', groupId: t.groupId, text: '角标数字只从未读列表计算' }, t);
   }
 
-  private addEvidence(taskId: string, kind: 'test' | 'shot' | 'video' | 'review') {
+  private addEvidence(taskId: string, kind: EvidenceKind) {
     const t = this.task(taskId)!;
     if (t.requires.includes(kind))
       this.emit({ type: 'evidence', evidence: demoEvidence(kind, t) }, t);
@@ -446,14 +447,19 @@ export class DemoWorkbench extends Workbench {
       goal,
       groupId,
       projectId,
+      summary: '',
+      review: false,
       items: [
         {
           id: '1',
           title: '梳理现状和改动范围',
           assigneeId: by('explorer'),
           deps: [],
-          acceptance: '列出要改的文件和不改的理由',
-          scope: 'src',
+          description: '',
+          acceptance: ['列出要改的文件和不改的理由'],
+          scope: ['src'],
+          verify: 'npm test',
+          manual: '',
           risk: 'low',
         },
         {
@@ -461,8 +467,11 @@ export class DemoWorkbench extends Workbench {
           title: goal.length > 18 ? `${goal.slice(0, 18)}…` : goal,
           assigneeId: by('builder'),
           deps: ['1'],
-          acceptance: '按目标描述生效，相邻功能不受影响',
-          scope: 'src',
+          description: '',
+          acceptance: ['按目标描述生效，相邻功能不受影响'],
+          scope: ['src'],
+          verify: 'npm test',
+          manual: '',
           risk: 'low',
         },
         {
@@ -470,15 +479,18 @@ export class DemoWorkbench extends Workbench {
           title: '补充边界情况测试',
           assigneeId: by('builder', 1),
           deps: ['1'],
-          acceptance: '新测试在旧代码上失败，在新代码上通过',
-          scope: 'tests',
+          description: '',
+          acceptance: ['新测试在旧代码上失败，在新代码上通过'],
+          scope: ['tests'],
+          verify: 'npm test',
+          manual: '',
           risk: 'low',
         },
       ],
     };
   }
 
-  submitPlan(plan: Plan, approvalId?: string) {
+  async submitPlan(plan: Plan, approvalId?: string) {
     if (approvalId)
       this.emit({ type: 'approval.resolved', approvalId, status: 'approved', reason: '' });
     let n = Math.max(169, ...this.state().tasks.map((t) => Number(t.id.slice(2))));
@@ -500,8 +512,8 @@ export class DemoWorkbench extends Workbench {
         activity: '',
         startedAt: null,
         workedMs: 0,
-        acceptance: [i.acceptance, '现有测试全部通过'],
-        scope: [i.scope],
+        acceptance: [...i.acceptance, '现有测试全部通过'],
+        scope: i.scope,
         deps: i.deps.map((d) => ids.get(d)).filter((d) => d !== undefined),
         commit: null,
         changes: [],
@@ -517,10 +529,15 @@ export class DemoWorkbench extends Workbench {
         reviews: [],
         findings: [],
         rounds: 0,
+        kind: 'build',
+        planId: null,
+        manual: '',
+        released: false,
       };
       task.steps = toSteps(buildScript(task));
       this.emit({ type: 'task.created', task }, task);
     }
+    return true;
   }
 
   holdPlan(plan: Plan) {

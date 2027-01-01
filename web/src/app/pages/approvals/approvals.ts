@@ -45,6 +45,10 @@ export class ApprovalsPage {
   }
   protected async reject() {
     const a = this.current()!;
+    if (a.kind === 'plan' && this.wb.mode === 'live') {
+      if (await this.ui.confirmDropPlan()) this.wb.reject(a.id, '');
+      return;
+    }
     const reason = a.byPlatform ? '' : await this.ui.askReason();
     if (!reason && !a.byPlatform) return;
     this.wb.reject(a.id, reason ?? '');

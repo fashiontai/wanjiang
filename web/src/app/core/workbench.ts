@@ -46,7 +46,8 @@ export abstract class Workbench {
   /** 返回小组编号，没保存成功时返回 null */
   abstract saveGroup(draft: GroupDraft): Promise<string | null>;
   abstract draftPlan(goal: string, groupId: string, projectId: string): Promise<Plan>;
-  abstract submitPlan(plan: Plan, approvalId?: string): void;
+  /** 没有被接受时返回 false */
+  abstract submitPlan(plan: Plan, approvalId?: string): Promise<boolean>;
   abstract holdPlan(plan: Plan): void;
   abstract saveAgent(agent: Agent): Promise<string | null>;
   abstract removeWorktree(id: string): Promise<boolean>;
@@ -121,8 +122,10 @@ export abstract class Workbench {
     );
     const bad = now.filter((e) => !e.ok).map((e) => e.kind);
     if (bad.length) return { state: 'failed', kinds: bad };
-    const all = now.length > 0 && now.length === task.requires.length;
-    return { state: all ? 'passed' : 'none', kinds: task.requires };
+    const left = task.requires.filter((k) => !now.some((e) => e.kind === k));
+    return task.requires.length && !left.length
+      ? { state: 'passed', kinds: task.requires }
+      : { state: 'none', kinds: left };
   }
   /** 不能批准的原因；能批准返回 null */
   blocker(a: Approval): 'evidence' | 'stale' | null {

@@ -5,6 +5,7 @@ import { touchedChecks } from '../../shared/checks.ts';
 import { groupFromDraft } from '../../shared/groups.ts';
 import type {
   Agent,
+  Approval,
   CheckRun,
   EngineId,
   Evidence,
@@ -12,6 +13,7 @@ import type {
   EventBody,
   Finding,
   GroupDraft,
+  Plan,
   Project,
   RetryMode,
   RunState,
@@ -19,6 +21,7 @@ import type {
   WorkEvent,
   WorkState,
 } from '../../shared/model.ts';
+import { builders, ordered, planProblems } from '../../shared/plan.ts';
 import { applyEvent, required } from '../../shared/reducer.ts';
 import { NO_PUSH, redact, splitCommand, tail } from './engines/command.ts';
 import type { EngineAdapter, EngineRun, RunHooks, RunResult } from './engines/engine.ts';
@@ -39,6 +42,7 @@ import {
   type Tree,
 } from './git.ts';
 import { killTree, listProcs } from './procs.ts';
+import { parsePlan, planBrief, planCorrection, planRevision } from './plan.ts';
 import {
   AnswerError,
   correction,
@@ -65,6 +69,12 @@ export interface NewTask {
   verify: string;
   reviewerId: string | null;
 }
+export interface NewPlan {
+  goal: string;
+  description: string;
+  groupId: string;
+  projectId: string;
+}
 export type ProjectPatch = Partial<Pick<Project, 'setup' | 'fenced' | 'ports'>>;
 
 type Stop = 'pause' | 'cancel' | 'shutdown';
@@ -88,6 +98,7 @@ interface Live {
 /** 已经证实、还没有了结的意见 */
 const unsettled = (f: Finding) =>
   f.verdict === 'confirmed' && (f.status === 'open' || f.status === 'disputed');
+const lines = (list: string[]) => list.map((x) => x.trim()).filter(Boolean);
 /** 使用者填的命令只收一行 */
 const oneLine = (text: string) => {
   const command = text.trim();
@@ -168,7 +179,11 @@ export class Workshop {
     }
     for (const t of this.state.tasks) {
       const starting = t.state === 'queued' && t.stage !== 'planned';
-      const asking = t.state === 'waiting' && t.stage !== 'review';
+      // 方案在等使用者确认，和服务有没有停过无关
+      const ready = this.state.approvals.some(
+        (a) => a.taskId === t.id && a.kind === 'plan' && a.status === 'pending',
+      );
+      const asking = t.state === 'waiting' && t.stage !== 'review' && !ready;
       if (ACTIVE.includes(t.state) || starting || asking) this.interrupted(t.id);
     }
   }
@@ -317,44 +332,191 @@ export class Workshop {
       throw new UserError('请先选择项目');
     const verify = oneLine(input.verify ?? '');
     const reviewerId = this.reviewer(input.reviewerId ?? null);
-    const id = `N-${Math.max(0, ...this.state.tasks.map((t) => Number(t.id.slice(2)))) + 1}`;
-    const task: Task = {
-      id,
+    return this.addTask({
       title: input.title.trim(),
       description: input.description.trim(),
       groupId: agent.groupId,
       projectId: input.projectId,
+      assigneeId: agent.id,
+      acceptance: lines(input.acceptance),
+      scope: lines([input.scope]),
+      verify,
+      reviewerId,
+    });
+  }
+
+  /** 让小组主管只读代码，给出拆解方案 */
+  createPlan(input: NewPlan) {
+    if (!input.goal.trim()) throw new UserError('请写清楚要做什么');
+    const group = this.state.groups.find((g) => g.id === input.groupId);
+    if (!group) throw new UserError('找不到这个小组');
+    if (!this.state.projects.some((p) => p.id === input.projectId))
+      throw new UserError('请先选择项目');
+    if (!builders(this.state.agents, group.id).length)
+      throw new UserError(`${group.name}里还没有能做开发的成员`);
+    return this.addTask({
+      kind: 'plan',
+      title: input.goal.trim(),
+      description: input.description.trim(),
+      groupId: group.id,
+      projectId: input.projectId,
+      assigneeId: this.agent(group.leadId).id,
+    });
+  }
+
+  private addTask(
+    given: Pick<Task, 'title' | 'description' | 'groupId' | 'projectId' | 'assigneeId'> &
+      Partial<Task>,
+  ) {
+    const id = `N-${Math.max(0, ...this.state.tasks.map((t) => Number(t.id.slice(2)))) + 1}`;
+    const { verify = '', reviewerId = null, manual = '' } = given;
+    const task: Task = {
+      kind: 'build',
+      planId: null,
       stage: 'planned',
       state: 'queued',
-      assigneeId: agent.id,
       risk: 'low',
       attempt: 0,
       steps: [],
       activity: '',
       startedAt: null,
       workedMs: 0,
-      acceptance: input.acceptance.map((a) => a.trim()).filter(Boolean),
-      scope: input.scope.trim() ? [input.scope.trim()] : [],
+      acceptance: [],
+      scope: [],
       deps: [],
+      released: false,
       commit: null,
       changes: [],
       evidence: [],
-      requires: required(verify, reviewerId),
+      requires: required(verify, reviewerId, manual),
       error: null,
       deliveredAt: null,
       sessionId: null,
       tokens: 0,
       verify,
+      manual,
       baseline: null,
       reviewerId,
       reviews: [],
       findings: [],
       rounds: 0,
+      ...given,
+      id,
     };
     this.emit({ type: 'task.created', task }, id);
     this.schedule();
     return { id };
   }
+
+  // ---- 拆解方案 ----
+
+  private planErrors(plan: Plan): string[] {
+    return planProblems(plan, this.state)
+      .filter((p) => p.level === 'error')
+      .map((p) => {
+        const at = plan.items.find((i) => i.id === p.itemId);
+        return at ? `「${at.title || at.id}」${p.text}` : p.text;
+      });
+  }
+
+  /** 使用者确认（可能改过的）方案，建好全部任务 */
+  async confirmPlan(approvalId: string, edited: Plan) {
+    const a = this.state.approvals.find((x) => x.id === approvalId);
+    if (!a?.plan || a.status !== 'pending' || this.live.has(a.taskId!))
+      throw new UserError('这份方案已经失效');
+    const source = this.task(a.taskId!);
+    const plan: Plan = {
+      ...edited,
+      goal: source.title,
+      groupId: source.groupId,
+      projectId: source.projectId,
+      items: edited.items.map((i) => ({
+        ...i,
+        verify: oneLine(i.verify),
+        manual: i.manual.trim(),
+        acceptance: lines(i.acceptance),
+        scope: lines(i.scope),
+      })),
+    };
+    const errors = this.planErrors(plan);
+    if (errors.length) throw new UserError(`方案还不能开工：${errors.join('；')}`);
+
+    this.emit({ type: 'approval.resolved', approvalId, status: 'approved', reason: '' }, source.id);
+    const ids = new Map<string, string>();
+    for (const i of ordered(plan.items)) {
+      const { id } = this.addTask({
+        planId: source.id,
+        title: i.title.trim(),
+        description: [i.description.trim(), `这个任务是「${source.title}」的一部分。`]
+          .filter(Boolean)
+          .join('\n\n'),
+        groupId: plan.groupId,
+        projectId: plan.projectId,
+        assigneeId: i.assigneeId,
+        acceptance: i.acceptance,
+        scope: i.scope,
+        deps: i.deps.map((d) => ids.get(d)!),
+        risk: i.risk,
+        verify: i.verify,
+        manual: i.verify ? '' : i.manual,
+        reviewerId: plan.review ? this.usualReviewer(i.assigneeId, plan.groupId) : null,
+      });
+      ids.set(i.id, id);
+    }
+    const text = `方案已确认，建了 ${ids.size} 个任务：${[...ids.values()].join('、')}`;
+    this.emit({ type: 'log', level: 'ok', text }, source.id);
+    this.emit({ type: 'run.state', state: 'finished' }, source.id);
+    this.emit({ type: 'task.stage', stage: 'done', steps: source.steps }, source.id);
+    await this.dropPlanTree(source);
+    return { ids: [...ids.values()] };
+  }
+
+  /** 优先同组、换一种引擎、现在可用的审查成员 */
+  private usualReviewer(assigneeId: string, groupId: string): string | null {
+    const mine = this.agent(assigneeId).engine;
+    const score = (a: Agent) =>
+      (this.engine(a.engine).status === 'ready' ? 4 : 0) +
+      (a.engine === mine ? 0 : 2) +
+      (a.groupId === groupId ? 1 : 0);
+    const list = this.state.agents.filter((a) => a.role === 'reviewer');
+    return list.sort((x, y) => score(y) - score(x))[0]?.id ?? null;
+  }
+
+  private async dropPlanTree(t: Task) {
+    const w = this.state.worktrees.find((x) => x.taskId === t.id);
+    if (!w) return;
+    await dropCheckTree(this.tree(t, w.path));
+    this.emit({ type: 'worktree.removed', id: w.id }, t.id);
+  }
+
+  /** 前面任务的改动还不会自动带过来，由使用者合到自己的分支后放行 */
+  unblock(taskId: string) {
+    const t = this.task(taskId);
+    if (t.stage !== 'planned' || t.state !== 'queued' || !t.deps.length || t.released)
+      throw new UserError('这个任务不需要放行');
+    const early = t.deps.filter((d) => !['review', 'done'].includes(this.task(d).stage));
+    if (early.length) throw new UserError(`还要等 ${early.join('、')} 做完`);
+    this.emit({ type: 'task.released' }, taskId);
+    this.schedule();
+  }
+
+  /** 使用者亲自看过当前的改动，认为没问题 */
+  looked(taskId: string) {
+    const t = this.task(taskId);
+    if (!t.manual || !t.commit || t.stage !== 'review' || t.state !== 'waiting')
+      throw new UserError('现在没有需要你看的改动');
+    const evidence: Evidence = {
+      id: `ev-${uid()}`,
+      kind: 'human',
+      title: '你看过了',
+      ok: true,
+      commit: t.commit,
+      summary: t.manual,
+    };
+    this.emit({ type: 'evidence', evidence }, taskId);
+  }
+
+  // ---- 执行控制 ----
 
   async pause(taskId: string) {
     const run = this.live.get(taskId);
@@ -405,6 +567,7 @@ export class Workshop {
     const t = this.task(taskId);
     if (this.live.has(taskId)) throw new UserError('任务还在运行，先暂停再改验证命令');
     if (['finished', 'cancelled'].includes(t.state)) throw new UserError('任务已经结束');
+    if (t.kind === 'plan') throw new UserError('拆解不需要验证');
     const verify = oneLine(command);
     if (verify !== t.verify) this.emit({ type: 'task.verify', command: verify }, taskId);
   }
@@ -419,6 +582,7 @@ export class Workshop {
     const t = this.task(taskId);
     if (this.live.has(taskId)) throw new UserError('任务还在运行，先暂停再换评审者');
     if (['finished', 'cancelled'].includes(t.state)) throw new UserError('任务已经结束');
+    if (t.kind === 'plan') throw new UserError('拆解不需要评审');
     const reviewerId = this.reviewer(id);
     if (reviewerId === t.reviewerId) return;
     this.emit({ type: 'task.reviewer', reviewerId }, taskId);
@@ -475,7 +639,7 @@ export class Workshop {
     if (
       !delivered &&
       !this.live.has(taskId) &&
-      this.task(taskId).stage === 'review' &&
+      (this.task(taskId).stage === 'review' || t.kind === 'plan') &&
       this.task(taskId).state === 'waiting'
     ) {
       this.ensureReady(t);
@@ -486,6 +650,7 @@ export class Workshop {
 
   decide(approvalId: string, ok: boolean, reason = '') {
     const a = this.state.approvals.find((x) => x.id === approvalId);
+    if (a?.kind === 'plan' && a.status === 'pending') return this.dropPlan(a.id, a.taskId!, ok);
     const run = a?.taskId ? this.live.get(a.taskId) : undefined;
     const answer = run?.asks.get(approvalId);
     if (!a || a.status !== 'pending' || !run || !answer) throw new UserError('这项审批已经失效');
@@ -500,11 +665,24 @@ export class Workshop {
     if (!ok && reason && !a.byPlatform) void this.send(a.taskId!, reason);
   }
 
+  /** 放弃方案。确认要走 confirmPlan，因为方案可能改过 */
+  private dropPlan(approvalId: string, taskId: string, ok: boolean) {
+    if (ok) throw new UserError('请打开方案，看过之后再确认');
+    this.emit({ type: 'approval.resolved', approvalId, status: 'rejected', reason: '' }, taskId);
+    this.emit({ type: 'run.state', state: 'cancelled' }, taskId);
+    void this.dropPlanTree(this.task(taskId));
+  }
+
   async removeWorktree(id: string) {
     const w = this.state.worktrees.find((x) => x.id === id);
     if (!w) throw new UserError('找不到这个工作树');
     if (this.live.has(w.taskId)) throw new UserError('任务还在运行，不能清理');
     const t = this.task(w.taskId);
+    if (t.kind === 'plan') {
+      await this.dropPlanTree(t);
+      if (t.state !== 'finished' && t.state !== 'cancelled') await this.cancel(t.id);
+      return;
+    }
     await dropCheckTree(this.tree(t, this.checkPath(w.path)));
     await removeWorktree(this.tree(t, w.path), w.base);
     this.emit({ type: 'worktree.removed', id });
@@ -520,6 +698,10 @@ export class Workshop {
       if (this.live.size >= this.state.limit) return;
       if (t.stage !== 'planned' || t.state !== 'queued' || this.live.has(t.id)) continue;
       if ([...this.live.values()].some((l) => l.agentId === t.assigneeId)) continue;
+      if (t.deps.length && !t.released) continue;
+      // 同一个方案里的任务先一个一个做，并行在后面的步骤开放
+      if (t.planId && [...this.live.keys()].some((id) => this.task(id).planId === t.planId))
+        continue;
       const status = this.engine(this.agent(t.assigneeId).engine).status;
       if (status === 'checking') continue;
       this.launch(t.id, 'fresh', true);
@@ -552,6 +734,7 @@ export class Workshop {
       done: Promise.resolve(),
     };
     this.live.set(taskId, run);
+    if (this.task(taskId).kind === 'plan') this.expireAsks(taskId, '主管正在重新拆解');
     run.done = this.execute(run, mode, newAttempt)
       .catch((e): RunResult => ({ status: 'failed', error: messageOf(e) }))
       .then((result) => this.settle(run, result))
@@ -583,7 +766,8 @@ export class Workshop {
       if (newAttempt) this.emit({ type: 'run.started', attempt, mode }, id);
       return { status: 'completed', error: '' };
     }
-    if (this.task(id).stage !== 'building' || mode === 'fresh')
+    const planning = this.task(id).kind === 'plan';
+    if (!planning && (this.task(id).stage !== 'building' || mode === 'fresh'))
       this.emit({ type: 'task.stage', stage: 'building', steps: [] }, id);
     if (newAttempt) this.emit({ type: 'run.started', attempt, mode }, id);
     const adapter = this.adapters[agent.engine];
@@ -593,12 +777,11 @@ export class Workshop {
     this.emit({ type: 'activity', text: '准备工作树' }, id);
     const w = await this.ensureWorktree(id, mode, attempt);
     if (run.stop) return { status: 'interrupted', error: '' };
-    const problem = await this.prepare(run);
-    if (run.stop) return { status: 'interrupted', error: '' };
-    if (problem) return { status: 'failed', error: problem };
-    const blocked = await this.rehearse(run);
-    if (run.stop) return { status: 'interrupted', error: '' };
-    if (blocked) return { status: 'failed', error: blocked };
+    if (!planning) {
+      const problem = (await this.prepare(run)) ?? (run.stop ? null : await this.rehearse(run));
+      if (run.stop) return { status: 'interrupted', error: '' };
+      if (problem) return { status: 'failed', error: problem };
+    }
 
     const text = this.compose(this.task(id));
     this.emit({ type: 'activity', text: `等待 ${engine.name} 启动` }, id);
@@ -611,8 +794,10 @@ export class Workshop {
         text,
         sessionId: this.resumable(this.task(id)),
         model: agent.model && agent.model !== '引擎默认' ? agent.model : null,
-        permission: agent.permission,
-        instructions: `${agent.instructions}\n只修改当前目录里的文件。不要提交、推送或切换分支，这些由平台完成。${this.worktree(id).setup ? '\n项目的初始化命令已经运行成功，一般不用再安装依赖。' : ''}`,
+        permission: planning ? 'read' : agent.permission,
+        instructions: planning
+          ? `${agent.instructions}\n你是主管，只读代码、拆任务，不修改任何文件。`
+          : `${agent.instructions}\n只修改当前目录里的文件。不要提交、推送或切换分支，这些由平台完成。${this.worktree(id).setup ? '\n项目的初始化命令已经运行成功，一般不用再安装依赖。' : ''}`,
         env: { ...NO_PUSH, PORT: String(w.port) },
         home: this.home,
         signal: run.abort.signal,
@@ -1201,6 +1386,28 @@ export class Workshop {
     };
   }
 
+  private request(
+    taskId: string,
+    a: Pick<Approval, 'kind' | 'title' | 'risk'> & Partial<Approval>,
+  ) {
+    const approval: Approval = {
+      id: `a-${uid()}`,
+      groupId: this.task(taskId).groupId,
+      taskId,
+      commit: null,
+      command: null,
+      detail: '',
+      plan: null,
+      requestedAt: Date.now(),
+      status: 'pending',
+      resolvedAt: null,
+      reason: '',
+      ...a,
+    };
+    this.emit({ type: 'approval.requested', approval }, taskId);
+    this.emit({ type: 'run.state', state: 'waiting' }, taskId);
+  }
+
   /** 请使用者决定，等到有结果为止。任务停下时自动算作不同意 */
   private ask(
     run: Live,
@@ -1210,30 +1417,15 @@ export class Workshop {
     const id = run.taskId;
     const approvalId = `a-${uid()}`;
     const answer = new Promise<boolean>((ok) => run.asks.set(approvalId, ok));
-    this.emit(
-      {
-        type: 'approval.requested',
-        approval: {
-          id: approvalId,
-          kind: 'danger',
-          title: r.title,
-          groupId: this.task(id).groupId,
-          taskId: id,
-          risk: 'high',
-          commit: null,
-          command: r.command,
-          detail: r.reason,
-          ...(r.byPlatform ? { byPlatform: true } : {}),
-          plan: null,
-          requestedAt: Date.now(),
-          status: 'pending',
-          resolvedAt: null,
-          reason: '',
-        },
-      },
-      id,
-    );
-    this.emit({ type: 'run.state', state: 'waiting' }, id);
+    this.request(id, {
+      id: approvalId,
+      kind: 'danger',
+      title: r.title,
+      risk: 'high',
+      command: r.command,
+      detail: r.reason,
+      ...(r.byPlatform ? { byPlatform: true } : {}),
+    });
     return answer;
   }
 
@@ -1297,9 +1489,40 @@ export class Workshop {
     return true;
   }
 
+  /** 主管交回方案。格式或内容不合格就让它重交，合格后等使用者确认 */
+  private collectPlan(run: Live) {
+    const t = this.task(run.taskId);
+    let plan: Plan | null = null;
+    let why = '';
+    try {
+      plan = parsePlan(run.said, t, builders(this.state.agents, t.groupId));
+      why = this.planErrors(plan).join('\n');
+    } catch (e) {
+      if (!(e instanceof AnswerError)) throw e;
+      why = e.message;
+    }
+    if (why && t.rounds < CORRECTIONS) {
+      this.emit({ type: 'round', count: t.rounds + 1 }, t.id);
+      const text = `交回的方案不合格，让主管重交：${why}`;
+      this.emit({ type: 'log', level: 'warn', text }, t.id);
+      this.tell(t.id, planCorrection(why));
+    }
+    if (this.again(run)) return;
+    if (!plan) return this.fail(run, `主管没有交回能用的方案：${why}`);
+
+    plan.review =
+      this.state.groups.find((g) => g.id === t.groupId)!.crossReview &&
+      this.state.agents.some((a) => a.role === 'reviewer');
+    if (t.rounds) this.emit({ type: 'round', count: 0 }, t.id);
+    this.release(run);
+    this.request(t.id, { kind: 'plan', title: t.title, risk: 'low', plan });
+    this.emit({ type: 'activity', text: '方案拆好了，等你确认' }, t.id);
+  }
+
   /** 一轮正常结束：由平台提交改动、计算差异，再运行验证命令 */
   private async collect(run: Live) {
     const id = run.taskId;
+    if (this.task(id).kind === 'plan') return this.collectPlan(run);
     if (this.task(id).stage !== 'verifying') {
       const t = this.task(id);
       const w = this.worktree(id);
@@ -1358,7 +1581,11 @@ export class Workshop {
 
   private async ensureWorktree(id: string, mode: RetryMode, attempt: number) {
     const t = this.task(id);
-    const old = this.state.worktrees.find((w) => w.taskId === id);
+    let old = this.state.worktrees.find((w) => w.taskId === id);
+    if (old && t.kind === 'plan' && (mode === 'fresh' || !existsSync(old.path))) {
+      await this.dropPlanTree(t);
+      old = undefined;
+    }
     if (old && existsSync(old.path)) {
       if (mode === 'fresh') {
         const { setup } = this.state.projects.find((p) => p.id === t.projectId)!;
@@ -1376,7 +1603,10 @@ export class Workshop {
     const path = join(this.home, 'worktrees', project.id, id.toLowerCase());
     const branch = `qunjiang/${id.toLowerCase()}`;
     const { dirty } = await inspectRepo(project.path);
-    const base = await addWorktree({ repo: project.path, dir: path }, branch);
+    const where = { repo: project.path, dir: path };
+    // 拆解只读代码，不需要分支
+    const base =
+      t.kind === 'plan' ? await addCheckTree(where, 'HEAD') : await addWorktree(where, branch);
     if (dirty)
       this.emit(
         { type: 'log', level: 'warn', text: `主仓库有 ${dirty} 处未提交的改动，不会带进这个任务` },
@@ -1386,7 +1616,7 @@ export class Workshop {
       id: `wt-${id}`,
       taskId: id,
       projectId: project.id,
-      branch,
+      branch: t.kind === 'plan' ? '（只读）' : branch,
       base,
       port: 4400 + Number(id.slice(2)),
       merged: false,
@@ -1409,11 +1639,13 @@ export class Workshop {
   }
 
   /** 使用者说过、但还没交给引擎的话 */
-  private owed(taskId: string): string[] {
+  private owed(taskId: string): { from: string; text: string }[] {
     const events = this.state.events.filter((e) => e.taskId === taskId);
     const from = events.findLast((e) => e.type === 'turn.input')?.seq ?? 0;
     return events.flatMap((e) =>
-      e.type === 'chat' && e.from !== 'agent' && e.queued && e.seq > from ? [e.text] : [],
+      e.type === 'chat' && e.from !== 'agent' && e.queued && e.seq > from
+        ? [{ from: e.from, text: e.text }]
+        : [],
     );
   }
 
@@ -1423,21 +1655,31 @@ export class Workshop {
     const lastInput = events.findLast((e) => e.type === 'turn.input');
     const acked =
       !lastInput || events.some((e) => e.type === 'turn.acked' && e.seq > lastInput.seq);
-    const news = this.owed(t.id);
-    const first = [
-      `任务：${t.title}`,
-      t.description,
-      t.acceptance.length ? `验收标准：\n${t.acceptance.map((a) => `- ${a}`).join('\n')}` : '',
-      t.scope.length ? `改动范围：${t.scope.join('、')}` : '',
-      '完成后用几句中文说明改了什么、怎么验证的。',
-    ];
-    const opening = !this.resumable(t)
+    const planning = t.kind === 'plan';
+    const fresh = !this.resumable(t);
+    const news = this.owed(t.id).map(({ from, text }) =>
+      planning && !fresh && from === 'you' ? planRevision(text) : text,
+    );
+    const first = planning
+      ? [planBrief(t, builders(this.state.agents, t.groupId), this.state.engines)]
+      : [
+          `任务：${t.title}`,
+          t.description,
+          t.acceptance.length ? `验收标准：\n${t.acceptance.map((a) => `- ${a}`).join('\n')}` : '',
+          t.scope.length ? `改动范围：${t.scope.join('、')}` : '',
+          '完成后用几句中文说明改了什么、怎么验证的。',
+        ];
+    const opening = fresh
       ? first
       : !acked && lastInput.type === 'turn.input'
         ? [lastInput.text]
         : news.length
           ? []
-          : ['继续完成这个任务。上一轮没有做完，先检查当前目录的现状，再接着做。'];
+          : [
+              planning
+                ? '继续拆解，最后按之前要求的格式交回完整的方案。'
+                : '继续完成这个任务。上一轮没有做完，先检查当前目录的现状，再接着做。',
+            ];
     return [...opening, ...news].filter(Boolean).join('\n\n');
   }
 

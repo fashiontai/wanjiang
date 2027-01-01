@@ -1,0 +1,129 @@
+@let x = item();
+<div class="flex items-center gap-2">
+  <b class="w-6 flex-none text-dim tabular-nums">{{ index() + 1 }}</b>
+  <input
+    #ti
+    class="field flex-1 font-semibold"
+    [value]="x.title"
+    (input)="edited.emit({ title: ti.value })"
+    [attr.aria-label]="t.item + (index() + 1)"
+  />
+  <button
+    type="button"
+    class="btn btn-ghost px-2"
+    [disabled]="!removable()"
+    (click)="removed.emit()"
+    [attr.aria-label]="z.common.remove + x.title"
+  >
+    <q-icon name="close" size="1rem" />
+  </button>
+</div>
+<div class="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 pl-8">
+  <div class="col-span-2">
+    <label class="label" [attr.for]="uid() + '-more'">{{ t.more }}</label>
+    <textarea
+      #de
+      [id]="uid() + '-more'"
+      class="field min-h-20 text-sm leading-relaxed"
+      [value]="x.description"
+      (input)="edited.emit({ description: de.value })"
+    ></textarea>
+  </div>
+  <div>
+    <span class="label">{{ t.who }}</span>
+    <span class="flex items-center gap-2">
+      @if (wb.agent(x.assigneeId); as a) {
+        <q-face [shape]="a.shape" [color]="a.color" size="1.6rem" />
+      }
+      <q-select
+        class="flex-1"
+        [label]="t.who"
+        [options]="crew()"
+        [value]="x.assigneeId"
+        (valueChange)="edited.emit({ assigneeId: $event })"
+      />
+    </span>
+  </div>
+  <div>
+    <label class="label" [attr.for]="uid() + '-scope'">{{ t.scope }}</label>
+    <input
+      #sc
+      [id]="uid() + '-scope'"
+      class="field font-mono"
+      [value]="x.scope.join(', ')"
+      (change)="paths(sc.value)"
+      [placeholder]="t.scopeHint"
+    />
+  </div>
+  <div>
+    <span class="label">{{ t.accept }}</span>
+    <q-list-editor
+      [label]="t.accept"
+      [items]="x.acceptance"
+      (itemsChange)="edited.emit({ acceptance: $event })"
+    />
+  </div>
+  <div>
+    <span class="label">{{ t.dep }}</span>
+    @if (others().length) {
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm">
+        @for (o of others(); track o.id) {
+          <q-check [checked]="x.deps.includes(o.id)" (checkedChange)="wait(o.id, $event)">
+            <span class="min-w-0 truncate">{{ o.label }}</span>
+          </q-check>
+        }
+      </div>
+    } @else {
+      <p class="text-sm text-dim">{{ t.noDep }}</p>
+    }
+  </div>
+  <div class="col-span-2 grid grid-cols-[11rem_minmax(0,1fr)] gap-2">
+    <div>
+      <span class="label">{{ t.how }}</span>
+      <q-select [label]="t.how" [options]="hows" [value]="how()" (valueChange)="pick($event)" />
+    </div>
+    <div class="self-end">
+      @if (how() === 'command') {
+        <input
+          #ve
+          class="field font-mono"
+          [value]="x.verify"
+          (input)="edited.emit({ verify: ve.value })"
+          [placeholder]="z.verify.placeholder"
+          [attr.aria-label]="z.verify.command"
+          spellcheck="false"
+        />
+      } @else {
+        <input
+          #ma
+          class="field"
+          [value]="x.manual"
+          (input)="edited.emit({ manual: ma.value })"
+          [placeholder]="t.eyeHint"
+          [attr.aria-label]="t.byEye"
+        />
+      }
+    </div>
+  </div>
+  <q-check
+    class="col-span-2 text-sm"
+    [checked]="x.risk === 'high'"
+    (checkedChange)="edited.emit({ risk: $event ? 'high' : 'low' })"
+  >
+    {{ t.risky }}
+  </q-check>
+  @if (problems().length) {
+    <ul class="col-span-2 grid gap-1 text-sm">
+      @for (p of problems(); track p.text) {
+        <li
+          class="flex gap-2"
+          [class.text-bad]="p.level === 'error'"
+          [class.text-you]="p.level === 'warn'"
+        >
+          <q-icon name="alert" size="1rem" class="mt-0.5 flex-none" />
+          {{ p.text }}
+        </li>
+      }
+    </ul>
+  }
+</div>

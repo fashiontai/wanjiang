@@ -135,5 +135,7 @@ export function demoEvidence(kind: EvidenceKind, task: Task): Evidence {
         title: '独立审查',
         summary: '没有必须修改的问题。建议以后把重复的列表逻辑合并，本次不处理。',
       };
+    case 'human':
+      return { ...base, title: '你看过了', summary: '演示' };
   }
 }

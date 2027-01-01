@@ -124,9 +124,11 @@ export async function resetWorktree(
 }
 
 /** 只用来检查的工作树：不带分支，内容随时可以丢掉 */
-export async function addCheckTree(tree: Tree, commit: string): Promise<void> {
+export async function addCheckTree(tree: Tree, commit: string): Promise<string> {
   await dropCheckTree(tree);
-  await git(tree.repo, ['worktree', 'add', '-q', '--detach', tree.dir, commit]);
+  const at = (await git(tree.repo, ['rev-parse', commit])).trim();
+  await git(tree.repo, ['worktree', 'add', '-q', '--detach', tree.dir, at]);
+  return at;
 }
 
 export async function dropCheckTree(tree: Tree): Promise<void> {

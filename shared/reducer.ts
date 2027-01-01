@@ -1,8 +1,13 @@
 import type { EvidenceKind, Task, WorkEvent, WorkState } from './model.ts';
 
 /** 填了验证命令就要有测试结果，指定了评审者就要有评审结论 */
-export const required = (verify: string, reviewerId: string | null): EvidenceKind[] => [
+export const required = (
+  verify: string,
+  reviewerId: string | null,
+  manual = '',
+): EvidenceKind[] => [
   ...(verify ? ['test' as const] : []),
+  ...(manual ? ['human' as const] : []),
   ...(reviewerId ? ['review' as const] : []),
 ];
 
@@ -29,6 +34,10 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
             reviews: e.task.reviews ?? [],
             findings: e.task.findings ?? [],
             rounds: e.task.rounds ?? 0,
+            kind: e.task.kind ?? 'build',
+            planId: e.task.planId ?? null,
+            manual: e.task.manual ?? '',
+            released: e.task.released ?? false,
           },
         ],
       };
@@ -37,13 +46,13 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
         verify: e.command,
         baseline: null,
         evidence: t.evidence.filter((x) => x.kind !== 'test'),
-        requires: required(e.command, t.reviewerId),
+        requires: required(e.command, t.reviewerId, t.manual),
       }));
     case 'task.reviewer':
       return patch((t) => ({
         reviewerId: e.reviewerId,
         evidence: t.evidence.filter((x) => x.kind !== 'review'),
-        requires: required(t.verify, e.reviewerId),
+        requires: required(t.verify, e.reviewerId, t.manual),
       }));
     case 'review':
       return patch((t) => ({
@@ -56,13 +65,15 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
       }));
     case 'round':
       return patch(() => ({ rounds: e.count }));
+    case 'task.released':
+      return patch(() => ({ released: true }));
     case 'baseline':
       return patch(() => ({ baseline: e.run }));
     case 'task.stage':
-      return patch(() => ({
+      return patch((t) => ({
         stage: e.stage,
         steps: e.steps,
-        deliveredAt: e.stage === 'done' ? e.at : null,
+        deliveredAt: e.stage === 'done' && t.kind !== 'plan' ? e.at : null,
       }));
     case 'task.assigned':
       return patch(() => ({ assigneeId: e.assigneeId }));

@@ -29,6 +29,13 @@ export interface NewTask {
   reviewerId: string | null;
 }
 
+export interface NewPlan {
+  goal: string;
+  description: string;
+  groupId: string;
+  projectId: string;
+}
+
 /** 服务每 5 秒发一次心跳，超过这个时间没有任何消息就当作断线 */
 const SILENCE_MS = 12_000;
 
@@ -146,6 +153,16 @@ export class LiveWorkbench extends Workbench {
   async createTask(task: NewTask): Promise<string | null> {
     return (await this.run<{ id: string }>('createTask', { task }))?.id ?? null;
   }
+  async createPlan(plan: NewPlan): Promise<string | null> {
+    return (await this.run<{ id: string }>('createPlan', { plan }))?.id ?? null;
+  }
+  /** 前面任务的改动已经在自己的分支上了，可以开工 */
+  unblock(taskId: string) {
+    void this.run('unblock', { taskId });
+  }
+  looked(taskId: string) {
+    void this.run('looked', { taskId });
+  }
   addProject(path: string) {
     return this.run<{ id: string; dirty: number }>('addProject', { path, note: '' });
   }
@@ -252,8 +269,8 @@ export class LiveWorkbench extends Workbench {
   draftPlan(): Promise<Plan> {
     throw new Error(zh.live.notYet);
   }
-  submitPlan() {
-    throw new Error(zh.live.notYet);
+  async submitPlan(plan: Plan, approvalId?: string) {
+    return !!(await this.run('confirmPlan', { approvalId, plan }));
   }
   holdPlan() {
     throw new Error(zh.live.notYet);

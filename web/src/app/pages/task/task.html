@@ -17,7 +17,7 @@
         <span class="chip bg-you-bg text-you">{{ z.risk.high }}</span>
       }
       <div class="ml-auto flex flex-none items-center gap-2">
-        @if (k.state === 'running' || (live && approval())) {
+        @if (k.state === 'running' || (live && approval()?.kind === 'danger')) {
           <button type="button" class="btn" [title]="t.pauseNote" (click)="wb.pause(k.id)">
             <q-icon name="pause" size="1rem" />
             {{ t.pause }}
@@ -53,58 +53,82 @@
             [disabled]="k.state === 'collecting'"
             (click)="reject()"
           >
-            {{ t.reject }}
+            {{ a.kind === 'plan' ? z.approvals.dropPlan : t.reject }}
           </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            [disabled]="!!wb.blocker(a)"
-            [title]="wb.blocker(a) ? z.blocker[wb.blocker(a)!] : ''"
-            (click)="approve()"
-          >
-            <q-icon name="check" size="1rem" />
-            {{ a.kind === 'danger' ? t.approveDanger : t.approve }}
-          </button>
+          @if (a.kind === 'plan') {
+            <button type="button" class="btn btn-primary" (click)="ui.reviewPlan(a.id)">
+              {{ z.newTask.openPlan }}
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="btn btn-primary"
+              [disabled]="!!wb.blocker(a)"
+              [title]="wb.blocker(a) ? z.blocker[wb.blocker(a)!] : ''"
+              (click)="approve()"
+            >
+              <q-icon name="check" size="1rem" />
+              {{ a.kind === 'danger' ? t.approveDanger : t.approve }}
+            </button>
+          }
         }
       </div>
     </header>
 
-    <ol class="flex flex-none items-center gap-2 px-5 pt-3 text-sm" [attr.aria-label]="t.stages">
-      @for (s of stages; track s; let i = $index) {
-        @if (i) {
-          <li class="h-px w-8 bg-edge" aria-hidden="true"></li>
-        }
-        <li
-          class="flex items-center gap-1.5"
-          [attr.aria-current]="s === k.stage ? 'step' : null"
-          [class.text-faint]="i > at()"
-          [class.text-dim]="i < at()"
-          [class.font-semibold]="i === at()"
-          [class.text-you]="s === k.stage && s === 'review'"
-        >
-          @if (verdict(s); as v) {
-            @if (v.state === 'none') {
-              {{ z.live.unverified }}
-            } @else {
-              <q-icon
-                [name]="v.state === 'passed' ? 'check' : 'close'"
-                size="0.95rem"
-                [class.text-ok]="v.state === 'passed'"
-                [class.text-bad]="v.state === 'failed'"
-              />
-              <span [class.text-bad]="v.state === 'failed'">
-                {{ z.verify.verdict(v.state === 'passed', v.kinds) }}
-              </span>
-            }
-          } @else {
-            @if (i < at() || k.stage === 'done') {
-              <q-icon name="check" size="0.95rem" class="text-ok" />
-            }
-            {{ z.stage[s] }}
+    @if (!planning()) {
+      <ol class="flex flex-none items-center gap-2 px-5 pt-3 text-sm" [attr.aria-label]="t.stages">
+        @for (s of stages; track s; let i = $index) {
+          @if (i) {
+            <li class="h-px w-8 bg-edge" aria-hidden="true"></li>
           }
-        </li>
-      }
-    </ol>
+          <li
+            class="flex items-center gap-1.5"
+            [attr.aria-current]="s === k.stage ? 'step' : null"
+            [class.text-faint]="i > at()"
+            [class.text-dim]="i < at()"
+            [class.font-semibold]="i === at()"
+            [class.text-you]="s === k.stage && s === 'review'"
+          >
+            @if (verdict(s); as v) {
+              @if (v.state === 'none') {
+                {{ z.verify.pending(v.kinds) }}
+              } @else {
+                <q-icon
+                  [name]="v.state === 'passed' ? 'check' : 'close'"
+                  size="0.95rem"
+                  [class.text-ok]="v.state === 'passed'"
+                  [class.text-bad]="v.state === 'failed'"
+                />
+                <span [class.text-bad]="v.state === 'failed'">
+                  {{ z.verify.verdict(v.state === 'passed', v.kinds) }}
+                </span>
+              }
+            } @else {
+              @if (i < at() || k.stage === 'done') {
+                <q-icon name="check" size="0.95rem" class="text-ok" />
+              }
+              {{ z.stage[s] }}
+            }
+          </li>
+        }
+      </ol>
+    }
+    @if (held()) {
+      <div
+        class="mx-5 mt-3 flex flex-none items-center gap-3 rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm"
+      >
+        <span class="flex-1 leading-relaxed">{{ z.newTask.blocked(k.deps.join('、')) }}</span>
+        <button type="button" class="btn" (click)="unblock()">{{ z.newTask.unblock }}</button>
+      </div>
+    }
+    @if (unseen()) {
+      <div
+        class="mx-5 mt-3 flex flex-none items-center gap-3 rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm"
+      >
+        <span class="flex-1 leading-relaxed">{{ z.newTask.look(k.manual) }}</span>
+        <button type="button" class="btn" (click)="looked()">{{ z.newTask.looked }}</button>
+      </div>
+    }
 
     @if (k.error) {
       <p
@@ -144,7 +168,7 @@
       (keydown.arrowright)="step(1)"
       (keydown.arrowleft)="step(-1)"
     >
-      @for (x of tabs; track x) {
+      @for (x of tabs(); track x) {
         <button
           type="button"
           role="tab"
@@ -174,6 +198,25 @@
         @case ('overview') {
           <div class="grid grid-cols-[1fr_22rem] gap-5 p-5">
             <div class="grid content-start gap-5">
+              @if (planning()) {
+                <section class="card p-5">
+                  <h2 class="mb-3 font-semibold">{{ z.newTask.made }}</h2>
+                  <ul class="grid gap-2 text-sm">
+                    @for (m of made(); track m.id) {
+                      <li class="flex items-center gap-3">
+                        <a class="min-w-0 truncate hover:underline" [routerLink]="['/tasks', m.id]">
+                          {{ m.id }} {{ m.title }}
+                        </a>
+                        <q-state class="ml-auto flex-none" [state]="m.state" />
+                      </li>
+                    } @empty {
+                      <li class="text-dim">
+                        {{ k.description || z.newTask.planState }}
+                      </li>
+                    }
+                  </ul>
+                </section>
+              }
               <section class="card p-5">
                 <h2 class="mb-3 font-semibold">{{ t.steps }}</h2>
                 <ol class="grid gap-2.5 text-sm">
@@ -205,19 +248,21 @@
                   }
                 </ol>
               </section>
-              <section class="card p-5">
-                <h2 class="mb-3 font-semibold">{{ t.acceptance }}</h2>
-                <ul class="grid gap-2 text-sm">
-                  @for (a of k.acceptance; track a) {
-                    <li class="flex gap-2">
-                      <q-icon name="target" size="1rem" class="mt-0.5 text-dim" />
-                      {{ a }}
-                    </li>
-                  } @empty {
-                    <li class="text-dim">{{ z.common.none }}</li>
-                  }
-                </ul>
-              </section>
+              @if (!planning()) {
+                <section class="card p-5">
+                  <h2 class="mb-3 font-semibold">{{ t.acceptance }}</h2>
+                  <ul class="grid gap-2 text-sm">
+                    @for (a of k.acceptance; track a) {
+                      <li class="flex gap-2">
+                        <q-icon name="target" size="1rem" class="mt-0.5 text-dim" />
+                        {{ a }}
+                      </li>
+                    } @empty {
+                      <li class="text-dim">{{ z.common.none }}</li>
+                    }
+                  </ul>
+                </section>
+              }
             </div>
             <section class="card self-start p-5">
               <h2 class="mb-3 font-semibold">{{ t.info }}</h2>
@@ -244,6 +289,14 @@
                 <dd class="font-mono">{{ k.commit ?? z.common.none }}</dd>
                 <dt>{{ t.branch }}</dt>
                 <dd class="font-mono break-all">{{ tree()?.branch ?? z.common.none }}</dd>
+                @if (k.planId) {
+                  <dt>{{ z.newTask.from }}</dt>
+                  <dd>
+                    <a [routerLink]="['/tasks', k.planId]" class="text-info hover:underline">
+                      {{ wb.task(k.planId)?.title }}
+                    </a>
+                  </dd>
+                }
                 <dt>{{ t.scope }}</dt>
                 <dd class="font-mono break-all">{{ k.scope.join(', ') || z.common.none }}</dd>
                 <dt>{{ t.deps }}</dt>

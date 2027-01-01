@@ -57,7 +57,7 @@
                   ·
                   <span class="font-mono">{{ z.task.requestedCommit(a.commit) }}</span>
                 }
-                @if (task(); as k) {
+                @if (a.kind !== 'plan' && task(); as k) {
                   · {{ t.changed(k.changes.length) }}
                 }
               </p>
@@ -101,7 +101,7 @@
                       <b class="text-dim">{{ i + 1 }}</b>
                       <span>
                         <b class="block text-base font-semibold">{{ x.title }}</b>
-                        <span class="text-dim">{{ x.acceptance }}</span>
+                        <span class="text-dim">{{ x.acceptance.join('；') }}</span>
                       </span>
                       @if (wb.agent(x.assigneeId); as w) {
                         <span class="ml-auto flex items-center gap-2">

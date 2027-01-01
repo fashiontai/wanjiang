@@ -1,18 +1,20 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { builders, planProblems, turns } from '../../../../../shared/plan';
 import { Plan, PlanItem } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
+import { Check } from '../../ui/check/check';
 import { Select } from '../../ui/select/select';
-import { Face } from '../../ui/face/face';
 import { Icon } from '../../ui/icon/icon';
+import { PlanItemEditor } from '../../ui/plan-item/plan-item';
 import { Sheet } from '../../ui/sheet/sheet';
 import { Ui } from '../../ui/ui';
 
 @Component({
   selector: 'q-plan-dialog',
-  imports: [Face, Icon, Select, Sheet],
+  imports: [Check, Icon, PlanItemEditor, Select, Sheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './plan-dialog.html',
 })
@@ -33,37 +35,62 @@ export class PlanDialog {
     this.wb.group(this.groupId())?.projectId ?? this.wb.state().projects[0].id,
   );
   protected readonly busy = signal(false);
-  protected readonly tried = signal(false);
   protected readonly plan = signal<Plan | null>(
     this.wb.state().approvals.find((a) => a.id === this.data.approvalId)?.plan ?? null,
   );
-  protected readonly leadName = computed(
-    () => this.wb.agent(this.wb.group(this.groupId())?.leadId ?? '')?.name ?? '',
-  );
+  protected readonly leadName = computed(() => {
+    const group = this.wb.group(this.plan()?.groupId ?? this.groupId());
+    return this.wb.agent(group?.leadId ?? '')?.name ?? '';
+  });
   protected readonly groups = computed(() =>
     this.wb.state().groups.map((g) => ({ value: g.id, label: g.name })),
   );
   protected readonly projects = computed(() =>
     this.wb.state().projects.map((p) => ({ value: p.id, label: p.name })),
   );
+  protected readonly live = this.wb.mode === 'live';
   protected readonly crew = computed(() =>
-    this.wb
-      .members(this.plan()?.groupId ?? '')
-      .filter((a) => a.role !== 'lead')
-      .map((a) => ({ value: a.id, label: `${a.name} · ${this.wb.engine(a.engine).name}` })),
+    builders(this.wb.state().agents, this.plan()?.groupId ?? '').map((a) => ({
+      value: a.id,
+      label: `${a.name} · ${this.wb.engine(a.engine).name}`,
+    })),
   );
-  /** 每个任务只能等排在它前面的任务，所以不会出现循环依赖 */
-  protected readonly deps = computed(() => {
-    const items = this.plan()?.items ?? [];
-    return items.map((_, i) => [
-      { value: '', label: this.t.noDep },
-      ...items.slice(0, i).map((o, n) => ({ value: o.id, label: `${n + 1}. ${o.title}` })),
-    ]);
+  protected readonly canReview = computed(() =>
+    this.wb.state().agents.some((a) => a.role === 'reviewer'),
+  );
+  protected readonly others = computed(() => {
+    const all = (this.plan()?.items ?? []).map((o, n) => ({
+      id: o.id,
+      label: `${n + 1}. ${o.title}`,
+    }));
+    return new Map(all.map((me) => [me.id, all.filter((o) => o.id !== me.id)]));
   });
-  protected readonly valid = computed(
-    () => !!this.plan()?.items.every((i) => i.title.trim() && i.acceptance.trim()),
-  );
+  protected readonly problems = computed(() => {
+    const p = this.plan();
+    return p ? planProblems(p, this.wb.state()) : [];
+  });
+  protected readonly valid = computed(() => this.problems().every((p) => p.level !== 'error'));
+  protected readonly cost = computed(() => (this.plan() ? turns(this.plan()!) : null));
+  /** 想让主管怎么改 */
+  protected readonly ask = signal('');
 
+  protected problemsOf(id: string | null) {
+    return this.problems().filter((p) => p.itemId === id);
+  }
+  protected setReview(review: boolean) {
+    this.plan.update((p) => p && { ...p, review });
+  }
+  protected redo() {
+    const a = this.wb.state().approvals.find((x) => x.id === this.data.approvalId);
+    if (!this.ask().trim() || !a?.taskId) return;
+    this.wb.send(
+      { taskId: a.taskId, agentId: this.wb.task(a.taskId)!.assigneeId },
+      this.ask().trim(),
+    );
+    this.ui.toast(this.t.redoing(this.leadName()));
+    this.ref.close();
+    void this.router.navigate(['/tasks', a.taskId], { queryParams: { tab: 'log' } });
+  }
   protected pickGroup(id: string) {
     this.groupId.set(id);
     this.projectId.set(this.wb.group(id)!.projectId);
@@ -95,7 +122,9 @@ export class PlanDialog {
   protected add() {
     this.plan.update((p) => {
       if (!p) return p;
-      const id = String(Math.max(0, ...p.items.map((x) => Number(x.id))) + 1);
+      let n = p.items.length + 1;
+      while (p.items.some((x) => x.id === `T${n}`)) n++;
+      const id = `T${n}`;
       return {
         ...p,
         items: [
@@ -105,8 +134,11 @@ export class PlanDialog {
             title: this.t.untitled,
             assigneeId: this.crew()[0]?.value ?? '',
             deps: [],
-            acceptance: '',
-            scope: 'src',
+            description: '',
+            acceptance: [],
+            scope: [],
+            verify: p.items.at(-1)?.verify ?? '',
+            manual: '',
             risk: 'low',
           },
         ],
@@ -118,13 +150,15 @@ export class PlanDialog {
     this.ui.toast(this.t.held);
     this.ref.close();
   }
-  protected start() {
-    this.tried.set(true);
-    if (!this.valid()) return;
+  protected async start() {
+    if (!this.valid() || this.busy()) return;
     const p = this.plan()!;
-    this.wb.submitPlan(p, this.data.approvalId);
+    this.busy.set(true);
+    const done = await this.wb.submitPlan(p, this.data.approvalId);
+    this.busy.set(false);
+    if (!done) return;
     this.ui.toast(this.t.started(p.items.length));
     this.ref.close();
-    this.router.navigate(['/groups', p.groupId]);
+    await this.router.navigate(['/groups', p.groupId]);
   }
 }

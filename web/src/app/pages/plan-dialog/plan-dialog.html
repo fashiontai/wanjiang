@@ -1,76 +1,23 @@
 <q-sheet [heading]="plan() ? t.plan : t.title">
   @if (plan(); as p) {
     <p class="text-lg font-semibold">{{ p.goal }}</p>
-    <p class="mt-1 text-sm text-dim">{{ t.planNote }} {{ t.demoNote }}</p>
+    <p class="mt-1 text-sm text-dim">{{ t.planNote }} {{ live ? '' : t.demoNote }}</p>
+    @if (p.summary) {
+      <p class="mt-3 text-sm leading-relaxed">{{ t.summary(leadName()) }}{{ p.summary }}</p>
+    }
     <ol class="mt-4 grid gap-2.5">
       @for (x of p.items; track x.id; let i = $index) {
-        <li class="card grid grid-cols-[2rem_1fr_auto] gap-x-2 p-3.5">
-          <b class="pt-1.5 text-dim tabular-nums">{{ i + 1 }}</b>
-          <div class="grid gap-2.5">
-            <input
-              #ti
-              class="field font-semibold"
-              [value]="x.title"
-              (input)="edit(i, { title: ti.value })"
-              [attr.aria-label]="t.item + (i + 1)"
-              [attr.aria-invalid]="tried() && !x.title.trim()"
-            />
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <span class="label">{{ t.who }}</span>
-                <span class="flex items-center gap-2">
-                  @if (wb.agent(x.assigneeId); as a) {
-                    <q-face [shape]="a.shape" [color]="a.color" size="1.6rem" />
-                  }
-                  <q-select
-                    class="flex-1"
-                    [label]="t.who"
-                    [options]="crew()"
-                    [value]="x.assigneeId"
-                    (valueChange)="edit(i, { assigneeId: $event })"
-                  />
-                </span>
-              </div>
-              <div>
-                <span class="label">{{ t.dep }}</span>
-                <q-select
-                  [label]="t.dep"
-                  [disabled]="i === 0"
-                  [options]="deps()[i]"
-                  [value]="x.deps[0] ?? ''"
-                  (valueChange)="edit(i, { deps: $event ? [$event] : [] })"
-                />
-              </div>
-              <label>
-                <span class="label">{{ t.accept }}</span>
-                <input
-                  #ac
-                  class="field"
-                  [value]="x.acceptance"
-                  (input)="edit(i, { acceptance: ac.value })"
-                  [attr.aria-invalid]="tried() && !x.acceptance.trim()"
-                />
-              </label>
-              <label>
-                <span class="label">{{ t.scope }}</span>
-                <input
-                  #sc
-                  class="field font-mono"
-                  [value]="x.scope"
-                  (input)="edit(i, { scope: sc.value })"
-                />
-              </label>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="btn btn-ghost self-start px-2"
-            [disabled]="p.items.length === 1"
-            (click)="drop(i)"
-            [attr.aria-label]="z.common.remove + x.title"
-          >
-            <q-icon name="close" size="1rem" />
-          </button>
+        <li>
+          <q-plan-item
+            [item]="x"
+            [index]="i"
+            [others]="others().get(x.id)!"
+            [crew]="crew()"
+            [problems]="problemsOf(x.id)"
+            [removable]="p.items.length > 1"
+            (edited)="edit(i, $event)"
+            (removed)="drop(i)"
+          />
         </li>
       }
     </ol>
@@ -78,6 +25,32 @@
       <q-icon name="plus" size="1rem" />
       {{ t.addItem }}
     </button>
+    @if (live) {
+      <div class="mt-4 grid gap-4 border-t border-line pt-4 text-sm">
+        @if (canReview()) {
+          <q-check [checked]="p.review" (checkedChange)="setReview($event)">
+            {{ t.review }}
+          </q-check>
+        } @else {
+          <p class="text-dim">{{ t.noReview }}</p>
+        }
+        @if (cost(); as c) {
+          <p class="text-dim">{{ t.cost(c[0], c[1]) }}</p>
+        }
+        <p class="text-dim">{{ t.oneByOne }}</p>
+        <form class="flex gap-2" (submit)="$event.preventDefault(); redo()">
+          <input
+            #rd
+            class="field flex-1"
+            [value]="ask()"
+            (input)="ask.set(rd.value)"
+            [placeholder]="t.redoHint"
+            [attr.aria-label]="t.redo(leadName())"
+          />
+          <button class="btn" [disabled]="!ask().trim()">{{ t.redo(leadName()) }}</button>
+        </form>
+      </div>
+    }
   } @else {
     <form id="ask" class="grid gap-4" (submit)="draft($event)">
       <div>
@@ -119,12 +92,17 @@
   <div foot class="flex w-full items-center gap-2">
     @if (plan(); as p) {
       <span class="mr-auto text-sm text-bad" role="alert">
-        {{ tried() && !valid() ? t.need : '' }}
+        {{ problemsOf(null)[0]?.text ?? (valid() ? '' : t.need) }}
       </span>
       @if (!data.approvalId) {
         <button type="button" class="btn" (click)="hold()">{{ t.later }}</button>
       }
-      <button type="button" class="btn btn-primary" (click)="start()">
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="!valid() || busy()"
+        (click)="start()"
+      >
         {{ t.start(p.items.length) }}
       </button>
     } @else {

@@ -59,7 +59,6 @@ const blank = (): WorkState => ({
       name: '统筹',
       role: 'lead',
       groupId: 'default',
-      motto: '自动拆任务在第三阶段开放',
     }),
     makeAgent({ id: 'dev-1', name: '开发 1', role: 'builder', groupId: 'default' }),
   ],
@@ -74,5 +73,9 @@ const blank = (): WorkState => ({
 /** 从事件日志算出当前状态。事件列表最后再挂上，避免每一步都复制一遍。 */
 export function replay(events: WorkEvent[]): WorkState {
   const state = events.reduce((s, e) => ({ ...applyEvent(s, e), events: [] }), blank());
-  return { ...state, events };
+  // 拆解开放之前存下的介绍，已经不对了
+  const agents = state.agents.map((x) =>
+    x.motto === '自动拆任务在第三阶段开放' ? { ...x, motto: '派活，不写代码' } : x,
+  );
+  return { ...state, agents, events };
 }

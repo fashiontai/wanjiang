@@ -1,3 +1,4 @@
+import { zh } from '../core/zh';
 import type { ReasonText } from './reason-dialog/reason-dialog';
 import { Dialog } from '@angular/cdk/dialog';
 import { ApplicationRef, Injectable, Type, inject, signal } from '@angular/core';
@@ -61,6 +62,16 @@ export class Ui {
   async reviewPlan(approvalId: string) {
     const { PlanDialog } = await import('../pages/plan-dialog/plan-dialog');
     this.open(PlanDialog, { approvalId }, '52rem');
+  }
+  confirmDropPlan() {
+    const t = zh.newTask;
+    return this.confirm({
+      title: t.dropTitle,
+      text: t.dropText,
+      yes: t.dropYes,
+      no: zh.common.cancel,
+      danger: true,
+    });
   }
   async editGroup(groupId?: string) {
     const { GroupDialog } = await import('../pages/group-dialog/group-dialog');

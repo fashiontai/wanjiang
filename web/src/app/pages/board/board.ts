@@ -43,7 +43,10 @@ export class Board {
       .sort((a, b) => Number(b.role === 'lead') - Number(a.role === 'lead')),
   );
   protected readonly tasks = computed(() =>
-    this.wb.tasksOf(this.id()).filter((t) => t.state !== 'cancelled'),
+    this.wb
+      .tasksOf(this.id())
+      // 拆完的方案已经变成任务，不再单独占位置
+      .filter((t) => t.state !== 'cancelled' && !(t.kind === 'plan' && t.stage === 'done')),
   );
   protected readonly running = computed(() =>
     this.tasks().filter((t) => t.state === 'running' || t.state === 'collecting'),

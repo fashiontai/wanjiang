@@ -87,6 +87,6 @@ export class Overview {
     return `calc((100% + 1.5rem) * ${(i + 0.5) / this.cols().length} - 0.75rem)`;
   }
   protected doneIn(groupId: string) {
-    return this.wb.tasksOf(groupId).filter((t) => t.stage === 'done').length;
+    return this.wb.tasksOf(groupId).filter((t) => t.deliveredAt !== null).length;
   }
 }
