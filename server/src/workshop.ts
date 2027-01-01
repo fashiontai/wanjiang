@@ -458,6 +458,7 @@ export class Workshop {
       {
         command: engine.command,
         cwd: w.path,
+        repo: this.tree(this.task(id), w.path).repo,
         text,
         sessionId: this.resumable(this.task(id)),
         model: agent.model && agent.model !== '引擎默认' ? agent.model : null,
@@ -535,8 +536,8 @@ export class Workshop {
   private hooks(run: Live, command: string, usedBefore: number): RunHooks {
     const id = run.taskId;
     return {
-      process: (pid) =>
-        writeFileSync(join(this.home, 'pids', String(pid)), splitCommand(command).at(-1)!),
+      process: (pid, mark = splitCommand(command).at(-1)!) =>
+        writeFileSync(join(this.home, 'pids', String(pid)), mark),
       session: (sessionId) => {
         if (this.task(id).sessionId !== sessionId) this.emit({ type: 'session', sessionId }, id);
       },

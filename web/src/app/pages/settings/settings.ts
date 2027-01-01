@@ -28,7 +28,7 @@ export class SettingsPage {
   }));
   protected readonly live = this.wb.mode === 'live';
   protected bad(status: EngineStatus) {
-    return status === 'missing' || status === 'signed-out' || status === 'untested-version';
+    return ['missing', 'signed-out', 'untested-version', 'custom-launch'].includes(status);
   }
   protected recheck(id: EngineId) {
     void this.injector.get(LiveWorkbench).checkEngine(id);

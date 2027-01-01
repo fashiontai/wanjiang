@@ -1,0 +1,3 @@
+# 只用 SDK 和本机已装的 Claude Code 对话，不需要它自带的那份程序（每个平台约 300 MB）
+ignoredOptionalDependencies:
+  - '@anthropic-ai/claude-agent-sdk-*'

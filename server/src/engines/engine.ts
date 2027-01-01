@@ -16,6 +16,8 @@ export interface EngineReport {
 export interface RunInput {
   command: string;
   cwd: string;
+  /** 主仓库，工作树从它分出来 */
+  repo: string;
   text: string;
   /** 有值时续接原会话 */
   sessionId: string | null;
@@ -37,7 +39,8 @@ export interface RunResult {
 
 /** 引擎在一次执行里报告的事情。界面上的状态只能来自这里。 */
 export interface RunHooks {
-  process(pid: number): void;
+  /** mark 是进程命令行里一定会有的文字，重启后靠它认出残留进程。不填就用启动命令的最后一段 */
+  process(pid: number, mark?: string): void;
   session(id: string): void;
   /** 引擎确认这一轮已经开始 */
   started(): void;

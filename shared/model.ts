@@ -22,7 +22,13 @@ export type RunState =
 
 export type EngineId = 'codex' | 'claude' | 'agy';
 export type EngineStatus =
-  'ready' | 'checking' | 'missing' | 'signed-out' | 'untested-version' | 'unsupported';
+  | 'ready'
+  | 'checking'
+  | 'missing'
+  | 'signed-out'
+  | 'untested-version'
+  | 'custom-launch'
+  | 'unsupported';
 export type Role = 'lead' | 'explorer' | 'builder' | 'tester' | 'reviewer' | 'recorder' | 'triage';
 export type Shape = 'circle' | 'square' | 'hex' | 'arch' | 'shield' | 'diamond' | 'plus' | 'house';
 export type Permission = 'read' | 'write' | 'ask';

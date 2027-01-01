@@ -1,6 +1,7 @@
 import { relative, resolve } from 'node:path';
 import { serve } from '@hono/node-server';
 import { agy } from './engines/agy.ts';
+import { claude } from './engines/claude.ts';
 import { codex } from './engines/codex.ts';
 import { messageOf, UserError } from './errors.ts';
 import { openHome } from './home.ts';
@@ -13,7 +14,7 @@ const port = Number(process.env['QUNJIANG_PORT'] ?? 4310);
 async function main() {
   const home = openHome();
   const store = await EventStore.open(home.db);
-  const workshop = await Workshop.open(store, home.dir, { codex, agy });
+  const workshop = await Workshop.open(store, home.dir, { codex, agy, claude });
   const web =
     relative(process.cwd(), resolve(import.meta.dirname, '../../web/dist/web/browser')) || '.';
   const app = createApp(workshop, { token: home.token, port, web });

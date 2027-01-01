@@ -1,11 +1,26 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 const TOOL = '/usr/bin/sandbox-exec';
 
 /** 目前只有 macOS 有现成的系统沙箱可用 */
 export const hasSandbox = () => process.platform === 'darwin' && existsSync(TOOL);
+
+/**
+ * 这个命令能不能再套一层系统沙箱。macOS 不允许沙箱套沙箱，
+ * 使用者自己的启动脚本如果已经用了沙箱，就只能改为逐条审批。
+ */
+export const canFence = async (command: string[]): Promise<boolean> =>
+  hasSandbox() &&
+  promisify(execFile)(TOOL, ['-p', '(version 1)(allow default)', ...command, '--version'], {
+    timeout: 20_000,
+  }).then(
+    () => true,
+    () => false,
+  );
 
 export interface Fence {
   /** 任务的工作树，只有这里能写；只读角色连这里也不能写 */
@@ -15,13 +30,16 @@ export interface Fence {
   home: string;
   /** 引擎自己要写的目录 */
   state: string[];
+  /** 引擎自己要写的文件，按开头匹配，包括它的临时文件和备份 */
+  files?: string[];
   /** 引擎自己离不开、但默认禁止的程序 */
   needs?: string[];
   /** 引擎目录里不能改的部分，例如它的权限配置 */
   locked: string[];
 }
 
-const PRIVATE = [
+/** 主目录里常见的凭证 */
+export const PRIVATE = [
   '.ssh',
   '.aws',
   '.gnupg',
@@ -54,6 +72,9 @@ export function fence(command: string[], f: Fence): string[] {
     '(allow default)',
     '(deny file-write*)',
     `(allow file-write* ${at('subpath', ['/dev', '/private/tmp', '/private/var/folders', ...f.state])})`,
+    ...(f.files ?? []).map(
+      (p) => `(allow file-write* (regex #"^${p.replace(/[.+*?()[\]{}|^$\\]/g, '\\$&')}"))`,
+    ),
     `(deny file-write* ${at('subpath', f.locked)})`,
     `(deny file-read* file-write* ${at('subpath', [...PRIVATE.map((p) => join(home, p)), f.home])})`,
     // 工作树在数据目录里面，单独放开；上级目录只允许查看是否存在

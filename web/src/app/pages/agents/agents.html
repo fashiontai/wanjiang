@@ -261,6 +261,9 @@
                 (valueChange)="set({ permission: $event })"
               />
               <p class="mt-2 text-xs text-dim">{{ t.permissionNote }}</p>
+              @if (wb.mode === 'live' && f.engine === 'claude') {
+                <p class="mt-2 text-xs text-you">{{ z.live.claudePermission }}</p>
+              }
               @if (wb.mode === 'live' && f.engine === 'agy') {
                 <p class="mt-2 text-xs text-you">{{ z.live.agyPermission }}</p>
               }

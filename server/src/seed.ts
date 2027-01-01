@@ -2,7 +2,6 @@ import { makeAgent } from '../../shared/agents.ts';
 import type { Engine, Group, WorkEvent, WorkState } from '../../shared/model.ts';
 import { applyEvent } from '../../shared/reducer.ts';
 
-const waiting = '还没有接入，当前版本支持 Codex 和 agy';
 const engines: Engine[] = [
   {
     id: 'codex',
@@ -28,8 +27,8 @@ const engines: Engine[] = [
     via: 'Agent SDK',
     version: '',
     command: 'claude',
-    status: 'unsupported',
-    detail: waiting,
+    status: 'checking',
+    detail: '',
   },
 ];
 

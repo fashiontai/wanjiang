@@ -79,6 +79,7 @@ export const zh = {
     missing: '未安装',
     'signed-out': '未登录',
     'untested-version': '版本未验证',
+    'custom-launch': '要确认启动方式',
   },
   risk: { low: '普通', high: '高风险' },
   evidence: { test: '测试结果', shot: '截图', video: '录屏', review: '审查结论' },
@@ -438,7 +439,10 @@ export const zh = {
     libraryNote: '来自本机扫描，只展示，不复制、不改写原文件。',
     auto: '引擎自动加载',
     capabilityNote: '引擎会自动加载本机的全部 Skills 和 MCP。按 Agent 限制在后面的阶段支持。',
-    modelHint: '留「引擎默认」就用你在引擎里设置的模型。agy 可以在终端运行 agy models 查看名字。',
+    modelHint:
+      '留「引擎默认」就用你在引擎里设置的模型。agy 可以在终端运行 agy models 查看名字；Claude Code 可以填 haiku、sonnet、opus。',
+    claudePermission:
+      '用 Claude Code 时，改文件只限自己的工作树。你在 Claude Code 里设过的放行规则在这里不生效，需要批准的操作都会先问你。',
     agyPermission:
       '用 agy 时，命令在群匠的沙箱里执行：只能写自己的工作树，但可以联网。常见的联网命令会先问你；想逐条确认，请选「每次改动都先问我」。',
     groupReady: '按常用配置预填，可以逐项修改',
