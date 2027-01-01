@@ -123,6 +123,9 @@
                 </div>
               }
               @default {
+                @if (a.detail) {
+                  <p class="mb-3 text-sm text-dim">{{ a.detail }}</p>
+                }
                 @if (task(); as k) {
                   <q-evidence [task]="k" />
                   <h3 class="mt-6 mb-3 font-semibold">{{ z.task.tabs.changes }}</h3>

@@ -37,7 +37,7 @@
         @if (cost(); as c) {
           <p class="text-dim">{{ t.cost(c[0], c[1]) }}</p>
         }
-        <p class="text-dim">{{ t.oneByOne }}</p>
+        <p class="text-dim">{{ t.parallel }}</p>
         <form class="flex gap-2" (submit)="$event.preventDefault(); redo()">
           <input
             #rd

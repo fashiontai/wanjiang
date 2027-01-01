@@ -375,8 +375,8 @@ export const zh = {
     noReview: '还没有审查成员，这些任务不会评审。',
     cost: (min: number, max: number) =>
       `预计还要执行 ${min === max ? min : `${min} 到 ${max}`} 轮引擎，不含处理冲突和格式重交。`,
-    oneByOne:
-      '现在会一个一个做，并行还没有开放。要等别人的任务不会自动开工：先把前面任务的分支合到你的分支，再到任务页点「开始」。',
+    parallel:
+      '互不冲突的任务会同时做。过关后自动并入集成分支，等它们的任务接着开工。你的分支不会动，全部做完再请你批准交付。',
     redo: (name: string) => `让${name}重拆`,
     redoHint: '想怎么改，例如：拆细一点，把导出单独拿出来',
     redoing: (name: string) => `已发给${name}，正在重新拆解`,
@@ -386,9 +386,12 @@ export const zh = {
     openPlan: '查看并确认方案',
     made: '拆出的任务',
     from: '来自方案',
-    blocked: (ids: string) =>
-      `要等 ${ids} 先做完。它们的改动不会自动带过来：请先把对应的分支合到你的分支，再点开始。`,
-    unblock: '已经合好，开始',
+    orphaned: (ids: string) =>
+      `它要等的 ${ids} 已经取消。没有那部分改动也能做的话可以照常开始，否则请取消这个任务。`,
+    unblock: '照常开始',
+    legacy: (ids: string) =>
+      `要等 ${ids} 先做完。这份方案确认得比较早，没有集成分支：请先把对应的分支合到你的分支，再点开始。`,
+    legacyUnblock: '已经合好，开始',
     look: (what: string) => `需要你亲自看：${what}`,
     looked: '看过了，没问题',
     planState: '主管正在读代码，拆好后会请你确认。',
@@ -561,6 +564,39 @@ export const zh = {
       need: '请写一句理由，会和意见一起留下记录。',
       yes: '不用改',
     },
+  },
+  standing: {
+    merged: '已并入，待交付',
+    delivered: '已交付',
+    orphaned: (ids: string) => `${ids} 取消了，等你决定`,
+    hold: {
+      deps: (ids: string) => `等 ${ids} 并入`,
+      scope: (ids: string) => `和 ${ids} 改同一处，等它先并入`,
+    },
+    barrier: {
+      conflict: '还有冲突没解决',
+      empty: '没有产生改动',
+      test: '验证未通过',
+      review: '评审未通过',
+      human: '等你看',
+      risk: '高风险，等你放行',
+      shot: '缺截图',
+      video: '缺录屏',
+    },
+    progress: (done: number, all: number) => `已并入 ${done}/${all}`,
+    risk: '这个任务标了高风险，验证和评审都过了。看过改动后放行，它才会并入集成分支。',
+    allow: '放行并入',
+    branch: '集成分支',
+    mine: (branch: string) =>
+      `改动在分支 ${branch}。过关后平台会把它并入集成分支，你的分支不会动。`,
+    whole: (branch: string) =>
+      `全部改动合在分支 ${branch}，你的分支没有动。批准后成果仍留在这个分支，合到你的分支在第四阶段开放。`,
+    conflict: (files: string) => `和已并入的改动有冲突，正在让开发者解决：${files}`,
+    strayed: (files: string) => `改到了说好的范围以外：${files}`,
+    final: '整体验证',
+    repair: '加一个任务修好它',
+    repairing: '已加入方案，会接着改',
+    handed: '已批准，成果留在集成分支',
   },
   direct: {
     title: '下达任务',

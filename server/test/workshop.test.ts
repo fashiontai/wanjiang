@@ -6,10 +6,11 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Task, WorkEvent } from '../../shared/model.ts';
@@ -720,6 +721,18 @@ test('评审期间使用者说的话留给开发者；重跑时服务停止，�
   await other.w.shutdown();
 });
 
+/** 引擎在工作树里写一个文件，然后做完 */
+async function write(
+  run: Awaited<ReturnType<typeof setup>>['runs'][number],
+  path: string,
+  text = `${path}\n`,
+) {
+  run.hooks.started();
+  run.hooks.acked();
+  mkdirSync(dirname(join(run.input.cwd, path)), { recursive: true });
+  writeFileSync(join(run.input.cwd, path), text);
+  run.end();
+}
 const planned = (items: object[]) =>
   '```json\n' + JSON.stringify({ summary: '这样拆', tasks: items }) + '\n```';
 const part = (id: string, more: object = {}) => ({
@@ -754,7 +767,7 @@ const planning = async (goal = '做个大功能') => {
   return { ...all, id, plan, deliver };
 };
 
-test('拆解：主管只读代码，确认前不建任务，确认后按顺序一个一个做', async () => {
+test('拆解：主管只读代码，确认前不建任务，确认后按依赖依次并入', async () => {
   const { w, runs, task, id, plan, deliver, projectId } = await planning();
   const lead = await until(() => runs[0]);
   assert.equal(lead.input.permission, 'read');
@@ -780,27 +793,28 @@ test('拆解：主管只读代码，确认前不建任务，确认后按顺序�
   );
   assert.deepEqual(second.deps, [first.id]);
   assert.equal(first.planId, id);
-  assert.equal(task(id).state, 'finished');
-  // 拆解不算交付，只读的工作树也收掉了
-  assert.equal(task(id).deliveredAt, null);
-  assert.equal(
-    w.state.worktrees.some((x) => x.taskId === id),
-    false,
+  // 只读的工作树换成了集成分支
+  assert.equal(task(id).stage, 'building');
+  assert.deepEqual(
+    w.state.worktrees.filter((x) => x.taskId === id).map((x) => x.branch),
+    ['qunjiang/plan-1'],
   );
   await assert.rejects(w.confirmPlan(a.id, edited), /失效/);
 
-  await finish(await until(() => runs[1]), '好\n');
-  await until(() => task(first.id).stage === 'review');
-  // 要等前面任务的不自动开工，先做没有依赖的
-  await finish(await until(() => runs[2]), '好\n');
+  // 前面的并入后，等它的自动开工；同一个人一次只做一个
+  await write(await until(() => runs[1]), 'src/A');
+  await until(() => task(first.id).merged);
+  assert.equal(task(first.id).stage, 'done');
+  assert.equal(task(first.id).deliveredAt, null);
+  for (const n of [2, 3]) await write(await until(() => runs[n]), `src/${n}`);
+  await until(() => task(second.id).merged);
+  // 需要人看的不自动并入
   await until(() => task(third.id).stage === 'review');
-  assert.equal(task(second.id).state, 'queued');
-  assert.deepEqual(task(third.id).requires, ['human']);
+  assert.equal(task(third.id).merged, null);
+  assert.equal(task(id).stage, 'building');
   w.looked(third.id);
-  assert.ok(task(third.id).evidence[0].ok);
-  w.unblock(second.id);
-  assert.match((await until(() => runs[3])).input.text, /改过的标题/);
-  assert.throws(() => w.unblock(first.id), /不需要/);
+  await until(() => task(id).stage === 'review');
+  assert.ok(task(third.id).merged);
   assert.equal(projectId, task(second.id).projectId);
   await w.shutdown();
 });
@@ -869,6 +883,207 @@ test('拆解：等确认时服务重启，方案还在；拆到一半重启可�
     '审查 1',
   );
   await last.shutdown();
+});
+
+/** 两个开发成员，直接走到方案确认之后 */
+const building = async (items: object[], review = false) => {
+  const all = await planning();
+  const dev = all.w.state.agents.find((a) => a.id === 'dev-1')!;
+  all.w.saveAgent({ ...dev, id: 'dev-2', name: '开发 2' });
+  all.deliver(await until(() => all.runs[0]), items);
+  const a = await until(() => all.plan());
+  const { ids } = await all.w.confirmPlan(a.id, { ...a.plan!, review });
+  const of = (id: string) =>
+    until(() => all.runs.find((r) => r.input.cwd.endsWith(`/${id.toLowerCase()}`)));
+  const last = (id: string) =>
+    all.runs.filter((r) => r.input.cwd.endsWith(`/${id.toLowerCase()}`)).at(-1)!;
+  const show = (ref: string, path: string) => git(all.repo, ['show', `${ref}:${path}`]);
+  const delivery = () =>
+    all.w.state.approvals.find((x) => x.kind === 'delivery' && x.status === 'pending');
+  return { ...all, ids, of, last, show, delivery };
+};
+const second = { assignee: '开发 2' };
+
+test('并行：互不冲突的同时做，带着前面的代码接着做，整体验证后才交付', async () => {
+  const t = await building([
+    part('A', { verify: { command: 'test -f src/A' } }),
+    part('B', { ...second, verify: { command: 'test -f src/B' } }),
+    part('C', { deps: ['A', 'B'], verify: { command: 'test -f src/A && test -f src/B' } }),
+  ]);
+  const { w, repo, task, ids, of, id } = t;
+  const before = await git(repo, ['rev-parse', 'HEAD']);
+  const [a, b] = [await of(ids[0]), await of(ids[1])];
+  a.hooks.started();
+  b.hooks.started();
+  assert.deepEqual([task(ids[0]).state, task(ids[1]).state], ['running', 'running']);
+  await Promise.all([write(a, 'src/A'), write(b, 'src/B')]);
+  const c = await of(ids[2]);
+  // 后面的任务一开始就有前面两个的代码，改动只算自己的
+  assert.ok(existsSync(join(c.input.cwd, 'src/A')) && existsSync(join(c.input.cwd, 'src/B')));
+  await write(c, 'src/C');
+  const ask = await until(() => t.delivery());
+  assert.deepEqual(
+    task(ids[2]).changes.map((x) => x.path),
+    ['src/C'],
+  );
+  assert.deepEqual(
+    task(id).changes.map((x) => x.path),
+    ['src/A', 'src/B', 'src/C'],
+  );
+  assert.ok(test1(task(id)).ok);
+  assert.match(task(id).verify, /\( test -f src\/A \) && /);
+  assert.equal(task(ids[0]).deliveredAt, null);
+  await w.decide(ask.id, true);
+  assert.ok(task(ids[0]).deliveredAt);
+  assert.equal(task(id).stage, 'done');
+  // 成果在集成分支，使用者的分支和文件没动
+  assert.equal(await t.show('qunjiang/plan-1', 'src/C'), 'src/C\n');
+  assert.equal(await git(repo, ['rev-parse', 'HEAD']), before);
+  assert.equal(await git(repo, ['status', '--porcelain']), '');
+  await w.shutdown();
+});
+
+test('冲突：退回给开发者，标记没清干净再退一次，解决后才并入；没冲突的不重新评审', async () => {
+  const t = await building([part('A'), part('B', second), part('C', { deps: ['B'] })], true);
+  const { w, runs, task, ids, of, last, show, id } = t;
+  const [a, b] = [await of(ids[0]), await of(ids[1])];
+  const reviews = (k: string) =>
+    runs.filter((r) => r.input.cwd.endsWith(`/${k.toLowerCase()}-check`));
+  await write(a, 'a.txt', '一\n甲\n');
+  await answer(await until(() => reviews(ids[0])[0]), []);
+  await until(() => task(ids[0]).merged);
+  await write(b, 'a.txt', '一\n乙\n');
+  await answer(await until(() => reviews(ids[1])[0]), []);
+  const fix = await until(() => (last(ids[1]) !== b ? last(ids[1]) : null));
+  assert.match(fix.input.text, /a\.txt[\s\S]*做 A/);
+  assert.match(readFileSync(join(fix.input.cwd, 'a.txt'), 'utf8'), /<<<<<<< /);
+  assert.equal(task(ids[1]).merged, null);
+  fix.hooks.started();
+  fix.hooks.acked();
+  fix.end();
+  const more = await until(() => (last(ids[1]) !== fix ? last(ids[1]) : null));
+  assert.match(more.input.text, /还有冲突标记/);
+  await write(more, 'a.txt', '一\n甲和乙\n');
+  // 开发者写了新代码，要重新评审
+  await answer(await until(() => reviews(ids[1])[1]), []);
+  await until(() => task(ids[1]).merged);
+  assert.equal(await show('qunjiang/plan-1', 'a.txt'), '一\n甲和乙\n');
+  assert.deepEqual(
+    task(ids[1]).changes.map((x) => x.path),
+    ['a.txt'],
+  );
+  await write(await of(ids[2]), 'src/C');
+  await answer(await until(() => reviews(ids[2])[0]), []);
+  await until(() => t.delivery());
+  assert.equal(task(id).stage, 'review');
+  await w.shutdown();
+});
+
+test('并入：别人先并入了就带进来再验证，评审结论继续有效；高风险的等放行', async () => {
+  const t = await building(
+    [
+      part('A', { verify: { command: '! test -f src/B || test -f ok' } }),
+      part('B', { ...second, risk: 'high' }),
+    ],
+    true,
+  );
+  const { w, runs, task, ids, of, last } = t;
+  const [a, b] = [await of(ids[0]), await of(ids[1])];
+  const reviews = (k: string) =>
+    runs.filter((r) => r.input.cwd.endsWith(`/${k.toLowerCase()}-check`));
+  await write(b, 'src/B');
+  await answer(await until(() => reviews(ids[1])[0]), []);
+  await until(() => task(ids[1]).stage === 'review');
+  assert.equal(task(ids[1]).merged, null);
+  w.allow(ids[1]);
+  await until(() => task(ids[1]).merged);
+  // 单独看是好的，和 B 合在一起就不对
+  await write(a, 'src/A');
+  await answer(await until(() => reviews(ids[0])[0]), []);
+  const fix = await until(() => (last(ids[0]) !== a ? last(ids[0]) : null));
+  assert.match(fix.input.text, /验证命令，没有通过/);
+  await write(fix, 'ok');
+  await answer(await until(() => reviews(ids[0])[1]), []);
+  await until(() => t.delivery());
+  assert.equal(reviews(ids[1]).length, 1);
+  await w.shutdown();
+});
+
+test('取消前面的任务后，由使用者决定后面的要不要做；驳回交付会接着改', async () => {
+  const t = await building([part('A'), part('B', { deps: ['A'] })]);
+  const { w, task, ids, of, id } = t;
+  (await of(ids[0])).hooks.started();
+  await w.cancel(ids[0]);
+  await until(() => task(ids[0]).state === 'cancelled');
+  await sleep(50);
+  assert.equal(task(ids[1]).state, 'queued');
+  w.unblock(ids[1]);
+  await write(await of(ids[1]), 'src/B');
+  const ask = await until(() => t.delivery());
+  assert.throws(() => w.decide(ask.id, false), /哪里要改/);
+  w.decide(ask.id, false, '名字不好听');
+  const extra = w.state.tasks.at(-1)!;
+  assert.match(extra.description, /名字不好听/);
+  assert.equal(extra.planId, id);
+  await write(await of(extra.id), 'src/B', '好听\n');
+  const again = await until(() => t.delivery());
+  assert.notEqual(again.commit, ask.commit);
+  await w.cancel(id);
+  assert.equal(task(id).state, 'cancelled');
+  assert.equal(await t.show('qunjiang/plan-1', 'src/B'), '好听\n');
+  await w.shutdown();
+});
+
+test('整体验证没通过不能交付，可以加一个任务修好', async () => {
+  const t = await building([
+    part('A', { verify: { command: '! test -f src/B' } }),
+    part('B', { ...second, verify: { command: 'true' } }),
+  ]);
+  const { w, task, ids, of, id } = t;
+  const [a, b] = [await of(ids[0]), await of(ids[1])];
+  await write(a, 'src/A');
+  await until(() => task(ids[0]).merged);
+  await write(b, 'src/B');
+  await until(() => task(id).stage === 'review');
+  assert.equal(test1(task(id)).ok, false);
+  assert.equal(t.delivery(), undefined);
+  w.repair(id, '');
+  const extra = await of(w.state.tasks.at(-1)!.id);
+  assert.match(extra.input.text, /合在一起之后验证没有通过/);
+  rmSync(join(extra.input.cwd, 'src/B'));
+  extra.hooks.started();
+  extra.hooks.acked();
+  extra.end();
+  await until(() => t.delivery());
+  await w.shutdown();
+});
+
+test('并入中途服务停止：恢复后不会重复并入', async () => {
+  const t = await building([part('A', { verify: { command: '[ "$QJ_FAST" ] || sleep 77' } })]);
+  const { w, open, repo, task, ids, id } = t;
+  // 试跑也会等，先放行
+  process.env['QJ_FAST'] = '1';
+  const a = await t.of(ids[0]);
+  delete process.env['QJ_FAST'];
+  await write(a, 'src/A');
+  await until(() => task(ids[0]).stage === 'verifying');
+  await sleep(200);
+  await w.shutdown();
+  // 合并已经落到分支上，但事件还没记下来就断了
+  const back = await open();
+  const tree = back.state.worktrees.find((x) => x.taskId === id)!.path;
+  await git(tree, ['merge', '-q', '--no-ff', '-m', '并入', 'qunjiang/n-2']);
+  const count = () => git(repo, ['rev-list', '--count', 'qunjiang/plan-1']);
+  const before = await count();
+  assert.equal(task(ids[0], back).state, 'interrupted');
+  assert.equal(task(id, back).state, 'queued');
+  process.env['QJ_FAST'] = '1';
+  back.resume(ids[0]);
+  await until(() => back.state.approvals.some((x) => x.kind === 'delivery'));
+  delete process.env['QJ_FAST'];
+  assert.equal(await count(), before);
+  assert.ok(task(ids[0], back).merged);
+  await back.shutdown();
 });
 
 test('接口：令牌、来源和访问地址都要对，断线后按序号补发', async () => {

@@ -8,7 +8,9 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { clock, duration } from '../../core/format';
-import { STAGES, Stage } from '../../core/model';
+import { barrier, strayed } from '../../../../../shared/plan';
+import { STAGES, Stage, Task } from '../../core/model';
+import { orphaned, standing } from '../../core/standing';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
 import { LiveWorkbench } from '../../live/live-workbench';
@@ -58,18 +60,56 @@ export class TaskPage {
   protected readonly stages = STAGES;
   protected readonly live = this.wb.mode === 'live';
   protected readonly planning = computed(() => this.task()?.kind === 'plan');
+  /** 方案已经确认，这里显示整体进度 */
+  protected readonly whole = computed(() => this.planning() && this.task()!.stage !== 'planned');
   protected readonly tabs = computed(() =>
-    TABS.filter((x) => !this.planning() || (x !== 'changes' && x !== 'evidence')),
+    TABS.filter((x) =>
+      this.whole() ? x !== 'chat' : !this.planning() || (x !== 'changes' && x !== 'evidence'),
+    ),
   );
   /** 由这次拆解建出来的任务 */
   protected readonly made = computed(() =>
     this.wb.state().tasks.filter((k) => k.planId === this.id()),
   );
-  /** 真实工作区里，要等前面任务的由使用者放行 */
+  protected standing(k: Task) {
+    return standing(k, this.wb.state().tasks);
+  }
+  protected readonly progress = computed(() => {
+    const mine = this.made().filter((k) => k.state !== 'cancelled');
+    return zh.standing.progress(mine.filter((k) => k.merged).length, mine.length);
+  });
+  /** 所属方案的集成分支，直接下达的任务没有 */
+  protected readonly into = computed(
+    () => this.wb.state().worktrees.find((w) => w.taskId === (this.task()?.planId ?? '-')) ?? null,
+  );
+  /** 要使用者决定才能开工：等的任务取消了，或者是没有集成分支的老方案 */
   protected readonly held = computed(() => {
     const k = this.task()!;
-    return this.live && k.state === 'queued' && k.deps.length > 0 && !k.released;
+    if (!this.live || k.state !== 'queued' || !k.deps.length || k.released || k.merged) return null;
+    const t = zh.newTask;
+    if (!this.into()) return { text: t.legacy(k.deps.join('、')), yes: t.legacyUnblock };
+    const gone = orphaned(k, this.wb.state().tasks);
+    return gone.length ? { text: t.orphaned(gone.join('、')), yes: t.unblock } : null;
   });
+  protected readonly risky = computed(
+    () =>
+      !!this.into() &&
+      this.task()!.stage === 'review' &&
+      this.task()!.state === 'waiting' &&
+      barrier(this.task()!) === 'risk',
+  );
+  protected readonly outside = computed(() => strayed(this.task()!.changes, this.task()!.scope));
+  /** 看板上的状态说不清方案里的任务，换成更具体的说法 */
+  protected readonly label = computed(() => {
+    const k = this.task()!;
+    if (this.whole() && k.stage === 'building' && k.state === 'queued') return this.progress();
+    if (this.into() && !['running', 'pausing', 'resuming', 'cancelling'].includes(k.state))
+      return this.standing(k).text;
+    return this.live && k.stage === 'review' && k.state === 'waiting' ? zh.live.toView : '';
+  });
+  protected allow() {
+    this.injector.get(LiveWorkbench).allow(this.id());
+  }
   protected readonly unseen = computed(() => {
     const k = this.task()!;
     return (
@@ -145,7 +185,13 @@ export class TaskPage {
   protected approve() {
     const a = this.approval()!;
     this.wb.approve([a.id]);
-    this.ui.toast(a.kind === 'danger' ? zh.approvals.toastAllowed : zh.approvals.toastApproved(1));
+    this.ui.toast(
+      a.kind === 'danger'
+        ? zh.approvals.toastAllowed
+        : this.live
+          ? zh.standing.handed
+          : zh.approvals.toastApproved(1),
+    );
   }
   protected async reject() {
     const { id, byPlatform, kind } = this.approval()!;
@@ -171,7 +217,8 @@ export class TaskPage {
       this.wb.cancel(this.id());
   }
   protected async retry() {
-    const mode = await this.ui.askRetry();
+    // 确认后的方案只能接着验证，不能从头来
+    const mode = this.whole() ? 'continue' : await this.ui.askRetry();
     if (mode) this.wb.retry(this.id(), mode);
   }
 }

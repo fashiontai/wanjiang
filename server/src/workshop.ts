@@ -21,7 +21,7 @@ import type {
   WorkEvent,
   WorkState,
 } from '../../shared/model.ts';
-import { builders, ordered, planProblems } from '../../shared/plan.ts';
+import { barrier, builders, holdOf, ordered, planProblems, strayed } from '../../shared/plan.ts';
 import { applyEvent, required } from '../../shared/reducer.ts';
 import { NO_PUSH, redact, splitCommand, tail } from './engines/command.ts';
 import type { EngineAdapter, EngineRun, RunHooks, RunResult } from './engines/engine.ts';
@@ -34,15 +34,21 @@ import {
   changesSince,
   checkoutAt,
   commitAll,
+  contains,
   dropCheckTree,
+  headOf,
   inspectRepo,
+  mergeIn,
+  moveTo,
   pendingFiles,
   removeWorktree,
   resetWorktree,
+  settleTree,
   type Tree,
+  unresolved,
 } from './git.ts';
 import { killTree, listProcs } from './procs.ts';
-import { parsePlan, planBrief, planCorrection, planRevision } from './plan.ts';
+import { conflictBrief, parsePlan, planBrief, planCorrection, planRevision } from './plan.ts';
 import {
   AnswerError,
   correction,
@@ -90,6 +96,8 @@ interface Live {
   again?: boolean;
   /** 现在跑的是评审者，使用者的话不能发给它 */
   reviewing?: boolean;
+  /** 使用者同意过在这个提交上重新初始化 */
+  depsOk?: string;
   /** 开发者这一轮说过的原话，只用来找异议 */
   said: string;
   done: Promise<void>;
@@ -130,6 +138,9 @@ export class Workshop {
   private readonly adapters: Partial<Record<EngineId, EngineAdapter>>;
   private readonly live = new Map<string, Live>();
   private readonly listeners = new Set<(e: WorkEvent) => void>();
+  private readonly locks = new Map<string, Promise<unknown>>();
+  /** 正在建集成分支的方案，防止连点两次 */
+  private readonly confirming = new Set<string>();
   private closing = false;
   /** 事件写不进数据库时不能继续跑，否则界面和记录会对不上 */
   onFatal: (e: unknown) => void = (e) => {
@@ -178,7 +189,8 @@ export class Workshop {
       rmSync(join(dir, name), { force: true });
     }
     for (const t of this.state.tasks) {
-      const starting = t.state === 'queued' && t.stage !== 'planned';
+      // 方案确认后自己不执行，只等它的任务
+      const starting = t.state === 'queued' && t.stage !== 'planned' && t.kind !== 'plan';
       // 方案在等使用者确认，和服务有没有停过无关
       const ready = this.state.approvals.some(
         (a) => a.taskId === t.id && a.kind === 'plan' && a.status === 'pending',
@@ -385,6 +397,9 @@ export class Workshop {
       scope: [],
       deps: [],
       released: false,
+      merged: null,
+      allowed: null,
+      conflict: [],
       commit: null,
       changes: [],
       evidence: [],
@@ -441,7 +456,16 @@ export class Workshop {
     const errors = this.planErrors(plan);
     if (errors.length) throw new UserError(`方案还不能开工：${errors.join('；')}`);
 
+    if (this.confirming.has(approvalId)) throw new UserError('正在建集成分支，请稍等');
+    this.confirming.add(approvalId);
+    try {
+      await this.openBranch(source);
+    } finally {
+      this.confirming.delete(approvalId);
+    }
     this.emit({ type: 'approval.resolved', approvalId, status: 'approved', reason: '' }, source.id);
+    this.emit({ type: 'task.stage', stage: 'building', steps: [] }, source.id);
+    this.emit({ type: 'run.state', state: 'queued' }, source.id);
     const ids = new Map<string, string>();
     for (const i of ordered(plan.items)) {
       const { id } = this.addTask({
@@ -465,10 +489,36 @@ export class Workshop {
     }
     const text = `方案已确认，建了 ${ids.size} 个任务：${[...ids.values()].join('、')}`;
     this.emit({ type: 'log', level: 'ok', text }, source.id);
-    this.emit({ type: 'run.state', state: 'finished' }, source.id);
-    this.emit({ type: 'task.stage', stage: 'done', steps: source.steps }, source.id);
-    await this.dropPlanTree(source);
     return { ids: [...ids.values()] };
+  }
+
+  /** 从仓库当前的提交建集成分支，代替拆解时只读的工作树 */
+  private async openBranch(plan: Task) {
+    const project = this.state.projects.find((p) => p.id === plan.projectId)!;
+    const { dirty } = await inspectRepo(project.path);
+    await this.dropPlanTree(plan);
+    const n = plan.id.slice(2);
+    const branch = `qunjiang/plan-${n}`;
+    const path = join(this.home, 'worktrees', project.id, `${plan.id.toLowerCase()}-all`);
+    const base = await addWorktree({ repo: project.path, dir: path }, branch);
+    if (dirty) {
+      const text = `主仓库有 ${dirty} 处未提交的改动，不会带进这个方案`;
+      this.emit({ type: 'log', level: 'warn', text }, plan.id);
+    }
+    const worktree = {
+      id: `wt-${plan.id}-all`,
+      taskId: plan.id,
+      projectId: project.id,
+      branch,
+      base,
+      origin: base,
+      port: 4400 + Number(n),
+      merged: false,
+      path,
+      setup: project.setup,
+      check: null,
+    };
+    this.emit({ type: 'worktree.created', worktree }, plan.id);
   }
 
   /** 优先同组、换一种引擎、现在可用的审查成员 */
@@ -485,16 +535,22 @@ export class Workshop {
   private async dropPlanTree(t: Task) {
     const w = this.state.worktrees.find((x) => x.taskId === t.id);
     if (!w) return;
+    await dropCheckTree(this.tree(t, this.checkPath(w.path)));
     await dropCheckTree(this.tree(t, w.path));
     this.emit({ type: 'worktree.removed', id: w.id }, t.id);
   }
 
-  /** 前面任务的改动还不会自动带过来，由使用者合到自己的分支后放行 */
+  /** 前面的任务取消了，使用者仍然让它开工 */
   unblock(taskId: string) {
     const t = this.task(taskId);
     if (t.stage !== 'planned' || t.state !== 'queued' || !t.deps.length || t.released)
       throw new UserError('这个任务不需要放行');
-    const early = t.deps.filter((d) => !['review', 'done'].includes(this.task(d).stage));
+    const early = t.deps.filter((d) => {
+      const up = this.task(d);
+      if (this.planOf(t)) return !up.merged && up.state !== 'cancelled';
+      // 老方案没有集成分支，前面的改动由使用者自己合
+      return !['review', 'done'].includes(up.stage);
+    });
     if (early.length) throw new UserError(`还要等 ${early.join('、')} 做完`);
     this.emit({ type: 'task.released' }, taskId);
     this.schedule();
@@ -514,6 +570,218 @@ export class Workshop {
       summary: t.manual,
     };
     this.emit({ type: 'evidence', evidence }, taskId);
+    this.advance(taskId);
+  }
+
+  // ---- 集成 ----
+
+  /** 任务所属的方案。还没确认，或者确认时还没有集成分支的老方案，返回 null */
+  private planOf(t: Task): Task | null {
+    const p = t.planId ? this.task(t.planId) : null;
+    return p && p.stage !== 'planned' && this.state.worktrees.some((w) => w.taskId === p.id)
+      ? p
+      : null;
+  }
+
+  /** 同一个方案一次只并入一个任务 */
+  private async locked<T>(planId: string, work: () => Promise<T>): Promise<T> {
+    const before = this.locks.get(planId) ?? Promise.resolve();
+    const mine = before.then(work, work);
+    this.locks.set(
+      planId,
+      mine.catch(() => {}),
+    );
+    return mine;
+  }
+
+  /**
+   * 把过关的任务并入集成分支。返回 true 表示已并入，false 表示要等使用者或开发者，
+   * 文字是没法进行的原因。每一步都先看现状再动手，中途停下后重来不会重复并入。
+   */
+  private async integrate(run: Live): Promise<boolean | string> {
+    const id = run.taskId;
+    const plan = this.planOf(this.task(id));
+    if (!plan || barrier(this.task(id))) return false;
+    if (this.task(id).rounds) this.emit({ type: 'round', count: 0 }, id);
+    this.emit({ type: 'run.state', state: 'running' }, id);
+    this.emit({ type: 'activity', text: '等着并入集成分支' }, id);
+    return this.locked(plan.id, async () => {
+      if (run.stop) return false;
+      const into = this.tree(plan, this.worktree(plan.id).path);
+      await settleTree(into);
+      const head = await headOf(into);
+      // 上次可能已经并入、只是还没来得及记下来
+      const there = await contains(into.repo, head, this.task(id).commit!);
+      if (!there && !(await contains(into.repo, this.task(id).commit!, head))) {
+        const ready = await this.bringIn(run, head);
+        if (ready !== true) return ready;
+      }
+      const t = this.task(id);
+      this.emit({ type: 'activity', text: '并入集成分支' }, id);
+      if (!there) await mergeIn(into, t.commit!, `并入 ${id} ${t.title}`);
+      const commit = (await headOf(into)).slice(0, 7);
+      this.emit({ type: 'task.merged', commit }, id);
+      const text = `已并入集成分支 ${this.worktree(plan.id).branch}（${commit}）`;
+      this.emit({ type: 'log', level: 'ok', text }, id);
+      return true;
+    });
+  }
+
+  /** 别的任务先并入了，把它们的改动带进来再验证一遍。有冲突就退回给开发者 */
+  private async bringIn(run: Live, head: string): Promise<boolean | string> {
+    const id = run.taskId;
+    const t = this.task(id);
+    const w = this.worktree(id);
+    const tree = this.tree(t, w.path);
+    const from = t.commit!;
+    const text = '集成分支有别的任务的新改动，先带进来再验证';
+    this.emit({ type: 'log', level: 'info', text }, id);
+    await settleTree(tree);
+    const files = await mergeIn(tree, head, `${id} 带入集成分支`);
+    this.emit({ type: 'worktree.base', id: w.id, base: head }, id);
+    if (files.length) {
+      const others = this.state.tasks.filter((x) => x.planId === t.planId && x.merged);
+      this.emit({ type: 'conflict', files }, id);
+      const note = `和已并入的改动有冲突：${files.join('、')}`;
+      this.emit({ type: 'log', level: 'warn', text: note }, id);
+      this.sendBack(run, conflictBrief(files, others));
+      return false;
+    }
+    const commit = (await headOf(tree)).slice(0, 7);
+    // 只是平台合并，开发者没有新写代码，不用重新评审
+    this.emit({ type: 'carried', from, to: commit }, id);
+    this.emit({ type: 'changes', commit, files: await changesSince(tree, head) }, id);
+    if (t.verify) {
+      const problem = await this.examine(run);
+      if (run.stop) return false;
+      if (problem) return problem;
+      if (barrier(this.task(id))) {
+        this.askFix(run);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** 使用者做了决定之后，条件够了就接着并入 */
+  private advance(taskId: string) {
+    const t = this.task(taskId);
+    if (!this.planOf(t) || this.live.has(taskId) || barrier(t)) return;
+    if (t.stage !== 'review' || t.state !== 'waiting') return;
+    this.emit({ type: 'task.stage', stage: 'verifying', steps: t.steps }, taskId);
+    this.launch(taskId, 'continue', false);
+  }
+
+  /** 放行高风险的任务 */
+  allow(taskId: string) {
+    const t = this.task(taskId);
+    if (!this.planOf(t) || !t.commit || t.stage !== 'review' || t.state !== 'waiting')
+      throw new UserError('现在没有需要放行的改动');
+    this.emit({ type: 'task.allowed', commit: t.commit }, taskId);
+    this.advance(taskId);
+  }
+
+  /** 全部任务都有了结果的方案，开始整体验证 */
+  private closePlans() {
+    for (const p of this.state.tasks) {
+      if (p.kind !== 'plan' || p.stage !== 'building' || p.state !== 'queued') continue;
+      if (this.live.has(p.id) || this.live.size >= this.state.limit) continue;
+      const mine = this.state.tasks.filter((t) => t.planId === p.id);
+      if (!mine.length || !mine.every((t) => t.merged || t.state === 'cancelled')) continue;
+      const merged = mine.filter((t) => t.merged);
+      if (!merged.length) {
+        this.emit({ type: 'run.state', state: 'cancelled' }, p.id);
+        void this.dropPlanTree(p);
+        continue;
+      }
+      const commands = [...new Set(merged.map((t) => t.verify).filter(Boolean))];
+      const command = commands.length > 1 ? commands.map((c) => `( ${c} )`).join(' && ') : '';
+      this.emit({ type: 'task.verify', command: command || (commands[0] ?? '') }, p.id);
+      this.emit({ type: 'task.stage', stage: 'verifying', steps: [] }, p.id);
+      this.launch(p.id, 'continue', false);
+    }
+  }
+
+  /** 在集成分支上把全部验证命令再跑一遍，通过后请使用者批准交付 */
+  private async closePlan(run: Live) {
+    const id = run.taskId;
+    const w = this.worktree(id);
+    const tree = this.tree(this.task(id), w.path);
+    this.emit({ type: 'run.state', state: 'running' }, id);
+    this.emit({ type: 'activity', text: '整体验证' }, id);
+    await settleTree(tree);
+    const commit = (await headOf(tree)).slice(0, 7);
+    this.emit({ type: 'changes', commit, files: await changesSince(tree, w.base) }, id);
+    const { verify } = this.task(id);
+    if (verify) {
+      const problem = await this.examine(run);
+      if (this.stopped(run)) return;
+      if (problem) return this.fail(run, problem);
+    }
+    const t = this.task(id);
+    this.release(run);
+    this.emit({ type: 'task.stage', stage: 'review', steps: [] }, id);
+    if (verify && !t.evidence.some((e) => e.kind === 'test' && e.ok && e.commit === commit))
+      return void this.emit({ type: 'run.state', state: 'waiting' }, id);
+    const risky = this.state.tasks.some((x) => x.planId === id && x.merged && x.risk === 'high');
+    this.request(id, {
+      kind: 'delivery',
+      title: t.title,
+      risk: risky ? 'high' : 'low',
+      commit,
+      detail: `全部改动在集成分支 ${w.branch}，你的分支没有动。`,
+    });
+  }
+
+  /** 整体验证没通过，或使用者还想改：在同一个方案里加一个任务接着做 */
+  repair(planId: string, note: string) {
+    const p = this.task(planId);
+    const merged = this.state.tasks.filter((t) => t.planId === planId && t.merged);
+    const last = merged.at(-1);
+    if (p.kind !== 'plan' || p.stage !== 'review' || p.state !== 'waiting' || !last)
+      throw new UserError('这个方案现在不需要再改');
+    const failed = p.evidence.find((e) => e.kind === 'test' && !e.ok)?.run;
+    this.expireAsks(planId, '还要再改');
+    this.emit({ type: 'task.stage', stage: 'building', steps: [] }, planId);
+    this.emit({ type: 'run.state', state: 'queued' }, planId);
+    return this.addTask({
+      planId,
+      title: note.trim() ? '按使用者的意见修改' : '修好整体验证',
+      description: [
+        `「${p.title}」的任务都合到了一起：${merged.map((t) => t.title).join('；')}。`,
+        note.trim() && `使用者看过后的意见：${note.trim()}`,
+        failed &&
+          `合在一起之后验证没有通过。请找出原因并改好，不要改松测试。\n命令：${failed.command}\n结果：${failed.result}\n输出的最后部分：\n${failed.output}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      groupId: p.groupId,
+      projectId: p.projectId,
+      assigneeId: last.assigneeId,
+      acceptance: [note.trim() || '全部验证命令通过'],
+      verify: p.verify,
+      manual: p.verify ? '' : '看改动是不是符合你的意见',
+      reviewerId: last.reviewerId,
+    });
+  }
+
+  /** 使用者批准了集成分支上的这个提交。成果留在分支上，不合到使用者的分支 */
+  private async deliver(a: Approval) {
+    const t = this.task(a.taskId!);
+    const w = this.worktree(t.id);
+    const head = (await headOf(this.tree(t, w.path))).slice(0, 7);
+    if (head !== a.commit || t.commit !== head)
+      throw new UserError('集成分支在这之后又变了，请重新验证后再批准');
+    this.emit(
+      { type: 'approval.resolved', approvalId: a.id, status: 'approved', reason: '' },
+      t.id,
+    );
+    this.emit({ type: 'delivered' }, t.id);
+    const text = `你批准了交付。成果在分支 ${w.branch}，还没有合到你的分支`;
+    this.emit({ type: 'log', level: 'ok', text }, t.id);
+    this.emit({ type: 'run.state', state: 'finished' }, t.id);
+    this.emit({ type: 'task.stage', stage: 'done', steps: [] }, t.id);
+    await this.dropPlanTree(t);
   }
 
   // ---- 执行控制 ----
@@ -534,18 +802,30 @@ export class Workshop {
       throw new UserError('任务已经结束');
     const run = this.live.get(taskId);
     this.emit({ type: 'run.state', state: 'cancelling' }, taskId);
+    const plan = t.kind === 'plan' && t.stage !== 'planned';
+    if (plan)
+      for (const x of this.state.tasks)
+        if (x.planId === taskId && !x.merged && x.state !== 'cancelled') await this.cancel(x.id);
     if (run) {
       run.stop = 'cancel';
       await this.halt(run);
     } else {
+      this.expireAsks(taskId, '任务已取消');
       this.emit({ type: 'run.state', state: 'cancelled' }, taskId);
     }
+    if (plan) {
+      await run?.done;
+      await this.dropPlanTree(t);
+    }
+    this.schedule();
   }
 
   resume(taskId: string) {
     const t = this.task(taskId);
     if (!['paused', 'interrupted'].includes(t.state)) throw new UserError('任务不在可恢复的状态');
-    this.ensureReady(t);
+    // 停在验证上的，接着验证就行，用不到引擎
+    if (t.stage === 'verifying') this.ensureFree(t);
+    else this.ensureReady(t);
     this.emit({ type: 'run.state', state: 'resuming' }, taskId);
     this.launch(taskId, 'continue', false);
   }
@@ -557,9 +837,12 @@ export class Workshop {
       this.live.has(taskId)
     )
       throw new UserError('任务还在运行，不能重试');
-    this.ensureReady(t);
+    // 确认过的方案只能接着验证，重来会丢掉集成分支
+    const whole = t.kind === 'plan' && t.stage !== 'planned';
+    if (whole) this.ensureFree(t);
+    else this.ensureReady(t);
     if (t.rounds) this.emit({ type: 'round', count: 0 }, taskId);
-    this.launch(taskId, mode, true);
+    this.launch(taskId, whole ? 'continue' : mode, true);
   }
 
   /** 换验证命令。做完之后才换的，要再点重新验证 */
@@ -598,6 +881,7 @@ export class Workshop {
     if (!reason.trim()) throw new UserError('请写一句不用改的理由');
     this.emit({ type: 'finding', id: f.id, patch: { status: 'dismissed', reason } }, taskId);
     this.conclude(taskId);
+    this.advance(taskId);
   }
 
   /** 使用者认为没解决的意见都成立，让开发者接着改 */
@@ -632,6 +916,8 @@ export class Workshop {
     const t = this.task(taskId);
     if (['finished', 'cancelled'].includes(t.state))
       throw new UserError('任务已经结束，不能再发消息');
+    if (t.kind === 'plan' && t.stage !== 'planned')
+      throw new UserError('方案已经确认，请到具体的任务里说，或者驳回交付并写明意见');
     const run = this.live.get(taskId);
     const delivered = !!run?.engine && !run.stop && !run.reviewing && (await run.engine.send(text));
     this.emit({ type: 'chat', from: 'you', text, queued: !delivered }, taskId);
@@ -651,6 +937,12 @@ export class Workshop {
   decide(approvalId: string, ok: boolean, reason = '') {
     const a = this.state.approvals.find((x) => x.id === approvalId);
     if (a?.kind === 'plan' && a.status === 'pending') return this.dropPlan(a.id, a.taskId!, ok);
+    if (a?.kind === 'delivery' && a.status === 'pending') {
+      if (ok) return this.deliver(a);
+      if (!reason.trim()) throw new UserError('请写一句哪里要改');
+      this.emit({ type: 'approval.resolved', approvalId, status: 'rejected', reason }, a.taskId!);
+      return void this.repair(a.taskId!, reason);
+    }
     const run = a?.taskId ? this.live.get(a.taskId) : undefined;
     const answer = run?.asks.get(approvalId);
     if (!a || a.status !== 'pending' || !run || !answer) throw new UserError('这项审批已经失效');
@@ -679,6 +971,9 @@ export class Workshop {
     if (this.live.has(w.taskId)) throw new UserError('任务还在运行，不能清理');
     const t = this.task(w.taskId);
     if (t.kind === 'plan') {
+      const open = !['finished', 'cancelled'].includes(t.state);
+      if (open && t.stage !== 'planned')
+        throw new UserError('方案还没结束，集成分支还要用。不想继续可以取消方案');
       await this.dropPlanTree(t);
       if (t.state !== 'finished' && t.state !== 'cancelled') await this.cancel(t.id);
       return;
@@ -694,18 +989,28 @@ export class Workshop {
 
   private schedule() {
     if (this.closing) return;
+    this.closePlans();
     for (const t of this.state.tasks) {
       if (this.live.size >= this.state.limit) return;
       if (t.stage !== 'planned' || t.state !== 'queued' || this.live.has(t.id)) continue;
       if ([...this.live.values()].some((l) => l.agentId === t.assigneeId)) continue;
-      if (t.deps.length && !t.released) continue;
-      // 同一个方案里的任务先一个一个做，并行在后面的步骤开放
-      if (t.planId && [...this.live.keys()].some((id) => this.task(id).planId === t.planId))
-        continue;
+      if (this.parked(t)) continue;
       const status = this.engine(this.agent(t.assigneeId).engine).status;
       if (status === 'checking') continue;
       this.launch(t.id, 'fresh', true);
     }
+  }
+
+  private parked(t: Task): boolean {
+    if (!t.planId) return false;
+    const plan = this.planOf(t);
+    // 方案正在取消时不再开新的
+    if (plan) return plan.state !== 'queued' || !!holdOf(t, this.state.tasks);
+    // 老方案没有集成分支，仍然一个一个做，有依赖的等使用者放行
+    return (
+      (t.deps.length > 0 && !t.released) ||
+      [...this.live.keys()].some((id) => this.task(id).planId === t.planId)
+    );
   }
 
   private ensureReady(t: Task) {
@@ -829,10 +1134,14 @@ export class Workshop {
         );
       return null;
     }
+    const tree = this.tree(this.task(id), w.path);
+    // 起点里已经有别的 Agent 的改动时，先回到原始代码再运行初始化命令
+    const moved = w.origin !== w.base;
+    if (moved) await moveTo(tree, w.origin);
     if (command) {
       const problem = await this.initialize(run, command, w.path, '初始化');
       if (problem || run.stop) return problem;
-      const files = await pendingFiles(this.tree(this.task(id), w.path));
+      const files = await pendingFiles(tree);
       if (files.length)
         this.emit(
           {
@@ -843,8 +1152,48 @@ export class Workshop {
           id,
         );
     }
+    if (moved) {
+      await moveTo(tree, w.base);
+      const { problem } = await this.syncDeps(run, tree, w.origin, w.base, command);
+      if (problem || run.stop) return problem;
+    }
     this.emit({ type: 'worktree.setup', id: w.id, command }, id);
     return null;
+  }
+
+  /**
+   * 依赖是在 at 这个提交上装的，现在代码换成了 target。依赖清单变了就先问使用者，
+   * 因为初始化命令不在沙箱里，这时会执行到 Agent 改过的脚本。返回依赖现在对应的提交。
+   */
+  private async syncDeps(
+    run: Live,
+    tree: Tree,
+    at: string,
+    target: string,
+    command: string | null,
+  ): Promise<{ problem: string | null; at: string }> {
+    const files = command ? await changedManifests(tree.repo, at, target) : [];
+    if (!files.length) return { problem: null, at };
+    const known = run.depsOk
+      ? !(await changedManifests(tree.repo, run.depsOk, target)).length
+      : false;
+    if (!known) {
+      const ok = await this.ask(run, {
+        byPlatform: true,
+        title: '依赖清单变了，要重新初始化吗？',
+        command: command!,
+        reason: `改动了 ${files.slice(0, 5).join('、')}。初始化命令不在沙箱里，可能执行到 Agent 改过的脚本，请先看一眼改动。不同意就用原来的依赖。`,
+      });
+      if (run.stop) return { problem: null, at };
+      if (!ok) {
+        const text = '没有重新初始化，继续用原来的依赖';
+        this.emit({ type: 'log', level: 'warn', text }, run.taskId);
+        return { problem: null, at };
+      }
+      run.depsOk = target;
+    }
+    const problem = await this.initialize(run, command!, tree.dir, '重新初始化');
+    return { problem, at: problem || run.stop ? at : target };
   }
 
   /** 在指定目录运行初始化命令，返回失败原因 */
@@ -895,12 +1244,12 @@ export class Workshop {
     const w = this.worktree(id);
     if (w.check && existsSync(w.check.path)) return null;
     const path = this.checkPath(w.path);
-    await addCheckTree(this.tree(this.task(id), path), w.base);
+    await addCheckTree(this.tree(this.task(id), path), w.origin);
     if (w.setup) {
       const problem = await this.initialize(run, w.setup, path, '准备验证环境');
       if (problem || run.stop) return problem;
     }
-    this.emit({ type: 'worktree.check', id: w.id, check: { path, at: w.base } }, id);
+    this.emit({ type: 'worktree.check', id: w.id, check: { path, at: w.origin } }, id);
     return null;
   }
 
@@ -914,20 +1263,27 @@ export class Workshop {
     if (!t.verify || t.baseline) return null;
     const problem = await this.ensureCheck(run);
     if (problem || run.stop) return problem;
-    const { check, base } = this.worktree(id);
-    if (t.commit) await checkoutAt(this.tree(t, check!.path), base);
-    const got = await this.runVerify(run, '试跑验证命令');
+    const { check, base, origin, ...w } = this.worktree(id);
+    const clean = base === origin;
+    if (t.commit || !clean) {
+      const tree = this.tree(t, check!.path);
+      await checkoutAt(tree, base);
+      const deps = await this.syncDeps(run, tree, check!.at, base, w.setup);
+      if (deps.problem || run.stop) return deps.problem;
+      this.emit({ type: 'worktree.check', id: w.id, check: { ...check!, at: deps.at } }, id);
+    }
+    const got = await this.runVerify(run, '试跑验证命令', clean);
     if (!got) return null;
     this.emit({ type: 'baseline', run: got.run }, id);
     if (got.unrunnable)
       return `验证命令${got.run.result}。Agent 没有开工，请在「验证」里改好命令再重试。\n${tail(got.run.output, 5)}`.trim();
     this.emit(
       got.run.ok
-        ? { type: 'log', level: 'ok', text: '原始代码上通过，开始开发' }
+        ? { type: 'log', level: 'ok', text: '开工前的代码上通过，开始开发' }
         : {
             type: 'log',
             level: 'warn',
-            text: '原始代码上就没有通过。如果任务就是要修它，这是正常的；否则可能是原有的问题',
+            text: '开工前的代码上就没有通过。如果任务就是要修它，这是正常的；否则可能是原有的问题',
           },
       id,
     );
@@ -945,25 +1301,12 @@ export class Workshop {
     const commit = t.commit!;
     await checkoutAt(tree, commit);
 
-    const files = w.setup ? await changedManifests(tree.repo, w.check!.at, commit) : [];
-    if (files.length) {
-      const ok = await this.ask(run, {
-        byPlatform: true,
-        title: '依赖清单变了，要重新初始化吗？',
-        command: w.setup!,
-        reason: `改动了 ${files.slice(0, 5).join('、')}。初始化命令不在沙箱里，可能执行到 Agent 改过的脚本，请先看一眼「代码变更」。不同意就用原来的依赖验证。`,
-      });
-      if (run.stop) return null;
-      if (ok) {
-        const failed = await this.initialize(run, w.setup!, tree.dir, '重新初始化');
-        if (failed || run.stop) return failed;
-        this.emit({ type: 'worktree.check', id: w.id, check: { ...w.check!, at: commit } }, id);
-      } else {
-        this.emit({ type: 'log', level: 'warn', text: '没有重新初始化，用原来的依赖验证' }, id);
-      }
-    }
+    const deps = await this.syncDeps(run, tree, w.check!.at, commit, w.setup);
+    if (deps.problem || run.stop) return deps.problem;
+    if (deps.at !== w.check!.at)
+      this.emit({ type: 'worktree.check', id: w.id, check: { ...w.check!, at: deps.at } }, id);
 
-    const got = await this.runVerify(run, '验证', commit);
+    const got = await this.runVerify(run, t.kind === 'plan' ? '整体验证' : '验证', false);
     if (!got) return null;
     const ev = { id: `ev-${uid()}`, kind: 'test' as const, title: t.verify, commit };
     this.emit(
@@ -977,13 +1320,13 @@ export class Workshop {
   }
 
   /** 运行一次验证命令。中途停下，或使用者不同意运行时返回 null */
-  private async runVerify(run: Live, label: string, commit?: string) {
+  private async runVerify(run: Live, label: string, original: boolean) {
     const id = run.taskId;
     const { verify: command, projectId } = this.task(id);
     const project = this.state.projects.find((p) => p.id === projectId)!;
     const fenced = this.fenced(projectId);
     // 原始代码不用问；Agent 改过的代码没有沙箱时，每次都要使用者同意
-    if (commit && !fenced) {
+    if (!original && !fenced) {
       const ok = await this.ask(run, {
         byPlatform: true,
         title: '运行验证命令',
@@ -1083,30 +1426,34 @@ export class Workshop {
     return !!t.reviewerId && !t.reviews.some((r) => r.commit === t.commit && !r.missing);
   }
 
+  /** 验证没通过时退回给开发者。没通过返回 true，不管最后有没有退回 */
+  private askFix(run: Live): boolean {
+    const t = this.task(run.taskId);
+    const got = t.evidence.find((e) => e.kind === 'test' && e.commit === t.commit)?.run;
+    if (!got || got.ok) return false;
+    // 跑不起来、超时或被沙箱拦下，改代码解决不了
+    if (got.code && !got.suspect && got.code !== 126 && got.code !== 127)
+      this.sendBack(
+        run,
+        [
+          '平台运行验证命令，没有通过。请找出原因并改好，不要改松测试，也不要改验证命令。',
+          '如果开工前的代码上就没通过，而且和这个任务无关，就不要动，直接说明原因。',
+          `命令：${got.command}`,
+          `结果：${got.result}`,
+          `开工前的代码上：${t.baseline?.result ?? '没有试跑'}`,
+          `输出的最后部分：\n${got.output}`,
+        ].join('\n'),
+      );
+    return true;
+  }
+
   /** 验证和评审当前提交，返回没法进行的原因。需要修改时会留下给开发者的话 */
   private async inspect(run: Live): Promise<string | null> {
     const id = run.taskId;
     if (this.task(id).verify) {
       const problem = await this.examine(run);
       if (problem || run.stop) return problem;
-      const t = this.task(id);
-      const got = t.evidence.find((e) => e.kind === 'test' && e.commit === t.commit)?.run;
-      if (got && !got.ok) {
-        // 跑不起来、超时或被沙箱拦下，改代码解决不了
-        if (got.code && !got.suspect && got.code !== 126 && got.code !== 127)
-          this.sendBack(
-            run,
-            [
-              '平台运行验证命令，没有通过。请找出原因并改好，不要改松测试，也不要改验证命令。',
-              '如果原始代码上就没通过，而且和这个任务无关，就不要动，直接说明原因。',
-              `命令：${got.command}`,
-              `结果：${got.result}`,
-              `原始代码上：${t.baseline?.result ?? '没有试跑'}`,
-              `输出的最后部分：\n${got.output}`,
-            ].join('\n'),
-          );
-        return null;
-      }
+      if (this.askFix(run)) return null;
     }
     if (!this.task(id).reviewerId) return null;
     const problem = await this.ensureCheck(run);
@@ -1202,11 +1549,13 @@ export class Workshop {
     const engine = this.engine(agent.engine);
     const adapter = this.adapters[agent.engine]!;
     const last = t.reviews.filter((r) => !r.missing).at(-1);
+    // 上次评审之后带入过别人的改动，就从新的起点看全部，免得把别人的改动也算进来
+    const only = last && (await contains(this.tree(t, '').repo, last.commit, w.base));
     let text = reviewBrief(
       t,
-      last?.commit ?? w.base.slice(0, 10),
-      touchedChecks(t.changes),
-      !!last,
+      only ? last.commit : w.base.slice(0, 10),
+      { checks: touchedChecks(t.changes), strayed: strayed(t.changes, t.scope) },
+      !!only,
     );
     let sessionId: string | null = null;
     for (let n = 0; ; n++) {
@@ -1522,11 +1871,21 @@ export class Workshop {
   /** 一轮正常结束：由平台提交改动、计算差异，再运行验证命令 */
   private async collect(run: Live) {
     const id = run.taskId;
-    if (this.task(id).kind === 'plan') return this.collectPlan(run);
+    if (this.task(id).kind === 'plan')
+      return this.task(id).stage === 'planned' ? this.collectPlan(run) : this.closePlan(run);
     if (this.task(id).stage !== 'verifying') {
       const t = this.task(id);
       const w = this.worktree(id);
       const tree = this.tree(t, w.path);
+      if (t.conflict.length) {
+        const left = await unresolved(w.path, t.conflict);
+        if (left.length) {
+          this.sendBack(run, `这些文件里还有冲突标记，请解决完：${left.join('、')}`);
+          if (this.again(run)) return;
+          return this.hold(run);
+        }
+        this.emit({ type: 'conflict', files: [] }, id);
+      }
       const head = await commitAll(tree, w.base, `${id} ${t.title}`);
       if (head && head.slice(0, 7) !== t.commit) {
         this.emit(
@@ -1557,6 +1916,21 @@ export class Workshop {
       // 平台要退回修改，或者使用者在这期间说了话
       if (this.again(run)) return;
     }
+    const merged = await this.integrate(run);
+    if (this.stopped(run)) return;
+    if (typeof merged === 'string') return this.fail(run, merged);
+    if (this.again(run)) return;
+    if (!merged) return this.hold(run);
+    this.release(run);
+    this.emit({ type: 'run.state', state: 'finished' }, id);
+    this.emit({ type: 'task.stage', stage: 'done', steps: this.task(id).steps }, id);
+    await dropCheckTree(this.tree(this.task(id), this.checkPath(this.worktree(id).path)));
+    this.emit({ type: 'worktree.check', id: this.worktree(id).id, check: null }, id);
+  }
+
+  /** 停下来等使用者看 */
+  private hold(run: Live) {
+    const id = run.taskId;
     this.release(run);
     this.emit({ type: 'run.state', state: 'waiting' }, id);
     this.emit({ type: 'task.stage', stage: 'review', steps: this.task(id).steps }, id);
@@ -1602,12 +1976,16 @@ export class Workshop {
     const project = this.state.projects.find((p) => p.id === t.projectId)!;
     const path = join(this.home, 'worktrees', project.id, id.toLowerCase());
     const branch = `qunjiang/${id.toLowerCase()}`;
-    const { dirty } = await inspectRepo(project.path);
     const where = { repo: project.path, dir: path };
+    const plan = this.planOf(t);
+    const all = plan && this.worktree(plan.id);
+    const { dirty } = await inspectRepo(project.path);
     // 拆解只读代码，不需要分支
     const base =
-      t.kind === 'plan' ? await addCheckTree(where, 'HEAD') : await addWorktree(where, branch);
-    if (dirty)
+      t.kind === 'plan'
+        ? await addCheckTree(where, 'HEAD')
+        : await addWorktree(where, branch, all ? await headOf(this.tree(t, all.path)) : 'HEAD');
+    if (dirty && !all)
       this.emit(
         { type: 'log', level: 'warn', text: `主仓库有 ${dirty} 处未提交的改动，不会带进这个任务` },
         id,
@@ -1618,6 +1996,7 @@ export class Workshop {
       projectId: project.id,
       branch: t.kind === 'plan' ? '（只读）' : branch,
       base,
+      origin: all ? all.base : base,
       port: 4400 + Number(id.slice(2)),
       merged: false,
       path,

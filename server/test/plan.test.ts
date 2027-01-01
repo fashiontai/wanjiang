@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Agent, Engine, Plan, PlanItem, Task } from '../../shared/model.ts';
-import { ordered, planProblems, turns } from '../../shared/plan.ts';
+import type { Agent, Engine, FileChange, Plan, PlanItem, Task } from '../../shared/model.ts';
+import { holdOf, ordered, planProblems, strayed, turns } from '../../shared/plan.ts';
 import { parsePlan } from '../src/plan.ts';
 
 const agents = [
@@ -57,9 +57,35 @@ test('方案检查：缺东西、派错人、互相等待都不能开工', () =>
 
 test('方案检查：没有先后又改同一处时提醒', () => {
   const near = { scope: ['./src/a/deep.js'] };
-  assert.match(check('warn', item('a'), item('b', near)).join(), /可能互相冲突/);
+  assert.match(check('warn', item('a'), item('b', near)).join(), /一前一后/);
   assert.deepEqual(check('warn', item('a'), item('b', { ...near, deps: ['a'] })), []);
-  assert.deepEqual(check('warn', item('a'), item('ab')), []);
+  assert.deepEqual(check('warn', item('a'), item('ab')), [
+    'null 可以同时开工的任务都派给了同一个人，只能一个一个做',
+  ]);
+});
+
+test('开工条件：等前面的并入；改同一处的不同时做；没写范围就当作会碰到', () => {
+  const task = (id: string, more: Partial<Task> = {}) =>
+    ({
+      id,
+      planId: 'P',
+      stage: 'planned',
+      state: 'queued',
+      deps: [],
+      scope: [`src/${id}`],
+      merged: null,
+      ...more,
+    }) as Task;
+  const a = task('a', { stage: 'building', state: 'running' });
+  assert.equal(holdOf(task('b'), [a]), null);
+  assert.deepEqual(holdOf(task('b', { deps: ['a'] }), [a]), { why: 'deps', ids: ['a'] });
+  assert.equal(holdOf(task('b', { deps: ['a'] }), [{ ...a, merged: 'x' }]), null);
+  assert.deepEqual(holdOf(task('b', { scope: ['src'] }), [a]), { why: 'scope', ids: ['a'] });
+  assert.deepEqual(holdOf(task('b', { scope: [] }), [a]), { why: 'scope', ids: ['a'] });
+  assert.equal(holdOf(task('b', { scope: ['src'] }), [{ ...a, state: 'cancelled' }]), null);
+  const files = [{ path: 'src/a/x.js' }, { path: 'README.md' }] as FileChange[];
+  assert.deepEqual(strayed(files, ['src/a']), ['README.md']);
+  assert.deepEqual(strayed(files, []), []);
 });
 
 test('额度范围和先后顺序', () => {

@@ -1,4 +1,4 @@
-import type { Agent, Engine, Plan, PlanItem } from './model.ts';
+import type { Agent, Engine, EvidenceKind, FileChange, Plan, PlanItem, Task } from './model.ts';
 
 export const MAX_ITEMS = 12;
 
@@ -43,16 +43,63 @@ export function planProblems(
       if (/^[/~]|\\|(^|\/)\.\.(\/|$)/.test(p)) add(i.id, `范围「${p}」要写成仓库里的相对路径`);
     if (!i.scope.some((p) => p.trim())) add(i.id, '没写改动范围，没法判断会不会互相冲突', 'warn');
   }
+  const free = items.filter((i) => !i.deps.length);
+  if (crew.length > 1 && free.length > 1 && new Set(free.map((i) => i.assigneeId)).size === 1)
+    add(null, '可以同时开工的任务都派给了同一个人，只能一个一个做', 'warn');
   const loop = cycle(items);
   if (loop) add(loop, '和别的任务互相等待，谁也开不了工');
   else
     for (const [a, b] of pairs(items)) {
       if (linked(items, a, b)) continue;
       const shared = a.scope.find((x) => b.scope.some((y) => overlaps(x, y)));
-      if (shared) add(b.id, `和「${a.title}」都要改 ${shared}，又没有先后，可能互相冲突`, 'warn');
+      if (shared) add(b.id, `和「${a.title}」都要改 ${shared}，不会同时做，会一前一后`, 'warn');
     }
   return found;
 }
+
+/** 没写范围就当作可能碰到任何地方 */
+const collide = (a: string[], b: string[]) =>
+  !a.length || !b.length || a.some((x) => b.some((y) => overlaps(x, y)));
+
+export interface Hold {
+  /** deps 等前面的任务并入；scope 等改同一处的任务先并入 */
+  why: 'deps' | 'scope';
+  ids: string[];
+}
+
+/** 方案里的任务现在为什么还不能开工，能开工时返回 null */
+export function holdOf(t: Task, tasks: Task[]): Hold | null {
+  if (!t.planId || t.stage !== 'planned' || t.state !== 'queued') return null;
+  const ahead = t.deps.filter((d) => !tasks.find((x) => x.id === d)?.merged);
+  if (ahead.length && !t.released) return { why: 'deps', ids: ahead };
+  const busy = tasks.filter(
+    (x) =>
+      x.planId === t.planId &&
+      x.id !== t.id &&
+      !x.merged &&
+      x.stage !== 'planned' &&
+      x.state !== 'cancelled' &&
+      collide(x.scope, t.scope),
+  );
+  return busy.length ? { why: 'scope', ids: busy.map((x) => x.id) } : null;
+}
+
+/** 任务现在为什么还不能并入集成分支，可以并入时返回 null */
+export function barrier(t: Task): EvidenceKind | 'conflict' | 'empty' | 'risk' | null {
+  if (t.conflict.length) return 'conflict';
+  if (!t.commit) return 'empty';
+  const missing = t.requires.find(
+    (k) => !t.evidence.some((e) => e.kind === k && e.ok && e.commit === t.commit),
+  );
+  if (missing) return missing;
+  return t.risk === 'high' && t.allowed !== t.commit ? 'risk' : null;
+}
+
+/** 改到了声明范围以外的文件。没写范围就不判断 */
+export const strayed = (files: FileChange[], scope: string[]) =>
+  scope.length
+    ? files.filter((f) => !scope.some((s) => overlaps(f.path, s))).map((f) => f.path)
+    : [];
 
 /** 还要执行几轮：最少一次做对，最多每个任务都退回两轮 */
 export function turns(plan: Plan): [number, number] {

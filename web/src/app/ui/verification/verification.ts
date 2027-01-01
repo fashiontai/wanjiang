@@ -61,6 +61,11 @@ export class Verification {
       (this.done() || (this.task().stage === 'verifying' && this.task().state === 'failed')),
   );
 
+  /** 整个方案的验证：命令由各个任务的拼起来，不能单独改 */
+  protected readonly whole = computed(() => this.task().kind === 'plan');
+  protected async repair() {
+    if (await this.wb.repair(this.task().id)) this.ui.toast(zh.standing.repairing);
+  }
   protected async save(e: Event) {
     e.preventDefault();
     if (await this.wb.setVerify(this.task().id, this.command().trim()))

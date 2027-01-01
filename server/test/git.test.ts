@@ -6,10 +6,15 @@ import {
   addWorktree,
   changesSince,
   commitAll,
+  contains,
   git,
+  headOf,
   inspectRepo,
+  mergeIn,
   removeWorktree,
   resetWorktree,
+  settleTree,
+  unresolved,
 } from '../src/git.ts';
 import { makeRepo } from './helpers.ts';
 
@@ -66,4 +71,36 @@ test('添加仓库时检查路径', async () => {
   assert.deepEqual(await inspectRepo(repo), { dir: repo, branch: 'main', dirty: 0 });
   await assert.rejects(inspectRepo(root), /不是 Git 仓库/);
   await assert.rejects(inspectRepo(join(root, '没有')), /不存在/);
+});
+
+test('合并：能合就合；冲突时列出文件，可以撤销，也可以解决后提交', async () => {
+  const { repo, root, tree } = await makeRepo();
+  const other = { repo, dir: join(root, 'other') };
+  const base = await addWorktree(tree, 'one');
+  await addWorktree(other, 'two', base);
+  writeFileSync(join(tree.dir, 'a.txt'), '一\n甲\n');
+  writeFileSync(join(tree.dir, 'b.txt'), '新\n');
+  const one = (await commitAll(tree, base, '一号'))!;
+  writeFileSync(join(other.dir, 'a.txt'), '一\n乙\n');
+  const two = (await commitAll(other, base, '二号'))!;
+
+  assert.deepEqual(await mergeIn(other, one, '带入'), ['a.txt']);
+  assert.deepEqual(await unresolved(other.dir, ['a.txt']), ['a.txt']);
+  await settleTree(other);
+  assert.equal(await headOf(other), two);
+  assert.equal(existsSync(join(other.dir, 'b.txt')), false);
+
+  await mergeIn(other, one, '带入');
+  // 完全保留自己的写法，也要留下合并记录
+  writeFileSync(join(other.dir, 'a.txt'), '一\n乙\n');
+  assert.deepEqual(await unresolved(other.dir, ['a.txt']), []);
+  const done = (await commitAll(other, one, '二号'))!;
+  assert.ok(await contains(repo, done, one));
+  assert.equal(await contains(repo, two, one), false);
+  // 起点换成带入的提交后，只算自己的改动
+  assert.deepEqual(
+    (await changesSince(other, one)).map((f) => f.path),
+    ['a.txt'],
+  );
+  assert.deepEqual(await mergeIn(tree, done, '并入'), []);
 });

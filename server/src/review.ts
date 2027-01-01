@@ -42,7 +42,12 @@ const RULES = [
 ].join('\n');
 
 /** 评审者只看到需求和改动，看不到开发者的解释 */
-export function reviewBrief(t: Task, from: string, suspects: string[], again: boolean): string {
+export function reviewBrief(
+  t: Task,
+  from: string,
+  notes: { checks: string[]; strayed: string[] },
+  again: boolean,
+): string {
   return [
     `你是代码评审者。另一个人完成了下面的任务，当前目录就是改完的代码。请找出改动里真正的错误。`,
     `任务：${t.title}`,
@@ -51,8 +56,11 @@ export function reviewBrief(t: Task, from: string, suspects: string[], again: bo
     t.scope.length ? `改动范围：${t.scope.join('、')}` : '',
     `用 git diff ${from} HEAD 查看${again ? '上次评审之后的新改动，只评审这一部分' : '全部改动'}。`,
     t.verify ? `平台已经运行过验证命令：${t.verify}` : '',
-    suspects.length
-      ? `这些已有的测试或验证脚本被改动了，请重点看是不是为了通过而放松了要求：${suspects.join('、')}`
+    notes.checks.length
+      ? `这些已有的测试或验证脚本被改动了，请重点看是不是为了通过而放松了要求：${notes.checks.join('、')}`
+      : '',
+    notes.strayed.length
+      ? `这些改动超出了说好的范围，请看有没有必要、有没有弄坏别处：${notes.strayed.join('、')}`
       : '',
     `只报告能用命令证明的错误：不符合验收标准，或者破坏了原有行为。不要报告代码风格、命名、结构，也不要报告「以后可能」的风险。不要修改已有文件，可以新建文件做试验，平台会全部丢掉。`,
     `最后一条消息只写一个 JSON 代码块，格式如下：\n${SHAPE}`,

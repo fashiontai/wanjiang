@@ -9,10 +9,7 @@
         <h1 class="truncate text-xl font-semibold">{{ k.title }}</h1>
       </div>
       <span class="flex-none text-sm text-faint">{{ k.id }}</span>
-      <q-state
-        [state]="k.state"
-        [label]="live && k.stage === 'review' && k.state === 'waiting' ? z.live.toView : ''"
-      />
+      <q-state [state]="k.state" [label]="label()" />
       @if (k.risk === 'high') {
         <span class="chip bg-you-bg text-you">{{ z.risk.high }}</span>
       }
@@ -75,7 +72,7 @@
       </div>
     </header>
 
-    @if (!planning()) {
+    @if (!planning() || whole()) {
       <ol class="flex flex-none items-center gap-2 px-5 pt-3 text-sm" [attr.aria-label]="t.stages">
         @for (s of stages; track s; let i = $index) {
           @if (i) {
@@ -107,19 +104,34 @@
               @if (i < at() || k.stage === 'done') {
                 <q-icon name="check" size="0.95rem" class="text-ok" />
               }
-              {{ z.stage[s] }}
+              {{ s === 'done' && k.merged && !k.deliveredAt ? z.standing.merged : z.stage[s] }}
             }
           </li>
         }
       </ol>
     }
-    @if (held()) {
+    @if (held(); as x) {
       <div
         class="mx-5 mt-3 flex flex-none items-center gap-3 rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm"
       >
-        <span class="flex-1 leading-relaxed">{{ z.newTask.blocked(k.deps.join('、')) }}</span>
-        <button type="button" class="btn" (click)="unblock()">{{ z.newTask.unblock }}</button>
+        <span class="flex-1 leading-relaxed">{{ x.text }}</span>
+        <button type="button" class="btn" (click)="unblock()">{{ x.yes }}</button>
       </div>
+    }
+    @if (risky()) {
+      <div
+        class="mx-5 mt-3 flex flex-none items-center gap-3 rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm"
+      >
+        <span class="flex-1 leading-relaxed">{{ z.standing.risk }}</span>
+        <button type="button" class="btn" (click)="allow()">{{ z.standing.allow }}</button>
+      </div>
+    }
+    @if (k.conflict.length) {
+      <p
+        class="mx-5 mt-3 flex-none rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm text-you"
+      >
+        {{ z.standing.conflict(k.conflict.join('、')) }}
+      </p>
     }
     @if (unseen()) {
       <div
@@ -158,7 +170,13 @@
       <p
         class="mx-5 mt-3 flex-none rounded-xl border border-line bg-col px-4 py-3 text-sm leading-relaxed"
       >
-        {{ z.live.review(w.branch) }}
+        {{
+          whole()
+            ? z.standing.whole(w.branch)
+            : into()
+              ? z.standing.mine(w.branch)
+              : z.live.review(w.branch)
+        }}
       </p>
     }
 
@@ -179,7 +197,7 @@
           [tabIndex]="x === current() ? 0 : -1"
           (click)="open(x)"
         >
-          {{ live && x === 'evidence' ? z.verify.tab : t.tabs[x] }}
+          {{ live && x === 'evidence' ? (whole() ? z.standing.final : z.verify.tab) : t.tabs[x] }}
           @if (count(x); as n) {
             <span class="ml-1.5 text-xs text-faint">{{ n }}</span>
           }
@@ -207,7 +225,15 @@
                         <a class="min-w-0 truncate hover:underline" [routerLink]="['/tasks', m.id]">
                           {{ m.id }} {{ m.title }}
                         </a>
-                        <q-state class="ml-auto flex-none" [state]="m.state" />
+                        <span
+                          class="ml-auto flex-none"
+                          [class.text-ok]="standing(m).tone === 'ok'"
+                          [class.text-you]="standing(m).tone === 'you'"
+                          [class.text-bad]="standing(m).tone === 'bad'"
+                          [class.text-dim]="standing(m).tone === 'dim'"
+                        >
+                          {{ standing(m).text }}
+                        </span>
                       </li>
                     } @empty {
                       <li class="text-dim">
@@ -217,37 +243,39 @@
                   </ul>
                 </section>
               }
-              <section class="card p-5">
-                <h2 class="mb-3 font-semibold">{{ t.steps }}</h2>
-                <ol class="grid gap-2.5 text-sm">
-                  @for (s of k.steps; track $index) {
-                    <li
-                      class="flex items-center gap-3"
-                      [class.text-dim]="!s.done && $index !== now()"
-                    >
-                      <span
-                        class="grid size-6 flex-none place-items-center rounded-full border text-xs"
-                        [class.border-ok-line]="s.done"
-                        [class.bg-ok-bg]="s.done"
-                        [class.text-ok]="s.done"
-                        [class.border-edge]="!s.done"
+              @if (!whole()) {
+                <section class="card p-5">
+                  <h2 class="mb-3 font-semibold">{{ t.steps }}</h2>
+                  <ol class="grid gap-2.5 text-sm">
+                    @for (s of k.steps; track $index) {
+                      <li
+                        class="flex items-center gap-3"
+                        [class.text-dim]="!s.done && $index !== now()"
                       >
-                        @if (s.done) {
-                          <q-icon name="check" size="0.85rem" />
-                        } @else {
-                          {{ $index + 1 }}
+                        <span
+                          class="grid size-6 flex-none place-items-center rounded-full border text-xs"
+                          [class.border-ok-line]="s.done"
+                          [class.bg-ok-bg]="s.done"
+                          [class.text-ok]="s.done"
+                          [class.border-edge]="!s.done"
+                        >
+                          @if (s.done) {
+                            <q-icon name="check" size="0.85rem" />
+                          } @else {
+                            {{ $index + 1 }}
+                          }
+                        </span>
+                        {{ s.label }}
+                        @if ($index === now() && k.state === 'running') {
+                          <span class="dot ml-auto text-ok">{{ z.state.running }}</span>
                         }
-                      </span>
-                      {{ s.label }}
-                      @if ($index === now() && k.state === 'running') {
-                        <span class="dot ml-auto text-ok">{{ z.state.running }}</span>
-                      }
-                    </li>
-                  } @empty {
-                    <li class="text-dim">{{ live ? z.live.noSteps : t.noStep }}</li>
-                  }
-                </ol>
-              </section>
+                      </li>
+                    } @empty {
+                      <li class="text-dim">{{ live ? z.live.noSteps : t.noStep }}</li>
+                    }
+                  </ol>
+                </section>
+              }
               @if (!planning()) {
                 <section class="card p-5">
                   <h2 class="mb-3 font-semibold">{{ t.acceptance }}</h2>
@@ -289,6 +317,10 @@
                 <dd class="font-mono">{{ k.commit ?? z.common.none }}</dd>
                 <dt>{{ t.branch }}</dt>
                 <dd class="font-mono break-all">{{ tree()?.branch ?? z.common.none }}</dd>
+                @if (k.merged) {
+                  <dt>{{ z.standing.branch }}</dt>
+                  <dd class="font-mono">{{ k.merged }}</dd>
+                }
                 @if (k.planId) {
                   <dt>{{ z.newTask.from }}</dt>
                   <dd>
@@ -331,6 +363,12 @@
         }
         @case ('changes') {
           <div class="grid gap-3 p-5">
+            @if (live && outside().length) {
+              <p class="flex gap-2 text-sm text-you">
+                <q-icon name="alert" size="1rem" class="mt-0.5 flex-none" />
+                {{ z.standing.strayed(outside().join('、')) }}
+              </p>
+            }
             @for (f of k.changes; track f.path) {
               <q-diff [file]="f" />
             } @empty {
@@ -341,7 +379,9 @@
         @case ('evidence') {
           @if (live) {
             <q-verification class="p-5" [task]="k" />
-            <q-reviews class="px-5 pb-5" [task]="k" />
+            @if (!whole()) {
+              <q-reviews class="px-5 pb-5" [task]="k" />
+            }
           } @else {
             <q-evidence class="p-5" [task]="k" />
           }

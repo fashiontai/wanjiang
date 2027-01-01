@@ -70,7 +70,7 @@
           }
         </ul>
         <h2 class="mt-5 text-dim">{{ t.members }}</h2>
-        <ul class="mt-2 grid gap-2.5">
+        <ul class="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2.5">
           @for (a of members(); track a.id; let i = $index) {
             <li class="rise" [style.animation-delay.ms]="g.fresh ? i * 130 : 0">
               <a
@@ -134,17 +134,17 @@
                         [queryParams]="{
                           tab: wb.mode === 'demo' || k.requires.length ? 'evidence' : 'changes',
                         }"
-                        class="block rounded-xl border border-you-line bg-[#3a281a] px-3 py-2.5 text-you shadow-[0_-4px_12px_#0005] transition-colors hover:bg-[#4a3320]"
+                        class="block overflow-hidden rounded-xl border border-you-line bg-[#3a281a] px-3 py-2.5 text-you shadow-[0_-4px_12px_#0005] transition-colors hover:bg-[#4a3320]"
                       >
                         <b class="block truncate text-sm font-semibold">{{ k.title }}</b>
                         <span class="mt-2 flex items-center gap-2 text-sm text-ink">
                           @if (wb.agent(k.assigneeId); as a) {
                             <q-face [shape]="a.shape" [color]="a.color" size="1.2rem" />
-                            {{ a.name }}
+                            <span class="truncate">{{ a.name }}</span>
                           }
                           @if (wb.mode === 'live' && k.requires.length && wb.verdict(k); as v) {
                             <span
-                              class="text-xs"
+                              class="flex-none text-xs whitespace-nowrap"
                               [class.text-ok]="v.state === 'passed'"
                               [class.text-bad]="v.state === 'failed'"
                               [class.text-dim]="v.state === 'none'"
@@ -156,7 +156,7 @@
                               }}
                             </span>
                           }
-                          <span class="ml-auto text-dim">{{ k.id }}</span>
+                          <span class="ml-auto flex-none text-dim">{{ k.id }}</span>
                         </span>
                       </a>
                     } @else {
@@ -175,13 +175,13 @@
                             />
                             <span class="truncate">{{ a.name }}</span>
                           }
-                          <span class="ml-auto text-faint">{{ k.id }}</span>
+                          <span class="ml-auto flex-none text-faint">{{ k.id }}</span>
                         </span>
                         <span class="mt-2 flex min-h-5 items-center gap-2 text-xs text-dim">
                           @if (c.stage === 'done') {
                             <span class="flex items-center gap-1 text-ok">
                               <q-icon name="check" size="0.9rem" />
-                              {{ t.delivered }}
+                              {{ k.merged && !k.deliveredAt ? z.standing.merged : t.delivered }}
                             </span>
                           } @else if (k.state === 'queued') {
                             <span class="truncate">{{ k.activity || blockedBy(k) }}</span>

@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { STAGES, Task } from '../../core/model';
+import { standing } from '../../core/standing';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
 import { Face } from '../../ui/face/face';
@@ -45,8 +46,11 @@ export class Board {
   protected readonly tasks = computed(() =>
     this.wb
       .tasksOf(this.id())
-      // 拆完的方案已经变成任务，不再单独占位置
-      .filter((t) => t.state !== 'cancelled' && !(t.kind === 'plan' && t.stage === 'done')),
+      .filter((t) => t.state !== 'cancelled')
+      // 确认后的方案由它的任务代表，要你批准或出了问题时才单独出现
+      .filter(
+        (t) => t.kind !== 'plan' || !(t.stage === 'done' || (t.stage === 'building' && !t.error)),
+      ),
   );
   protected readonly running = computed(() =>
     this.tasks().filter((t) => t.state === 'running' || t.state === 'collecting'),
@@ -154,6 +158,7 @@ export class Board {
     return Math.min(t.steps.filter((s) => s.done).length + 1, t.steps.length);
   }
   protected blockedBy(t: Task) {
+    if (t.planId && this.wb.mode === 'live') return standing(t, this.wb.state().tasks).text;
     const dep = t.deps.find((d) => this.wb.task(d)?.stage !== 'done');
     return dep ? this.t.waitDep(dep) : this.t.next;
   }

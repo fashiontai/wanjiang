@@ -107,3 +107,12 @@ function item(raw: unknown, where: string, crew: Agent[]): PlanItem {
     risk: o['risk'] === 'high' ? 'high' : 'low',
   };
 }
+
+/** 平台合并时有冲突，请开发者解决。平台自己不猜 */
+export const conflictBrief = (files: string[], others: Task[]) =>
+  [
+    `平台把其他任务已经完成的改动合到了你的工作目录，这些文件有冲突：${files.join('、')}`,
+    `那些任务是：\n${others.map((t) => `- ${t.title}`).join('\n')}`,
+    '请打开这些文件，看懂两边各自要做什么，保留两边都需要的行为，并去掉全部冲突标记（<<<<<<<、=======、>>>>>>>）。不要丢掉别人的改动，也不要回退自己的任务。',
+    '解决后运行相关测试。不用提交，平台会接着验证和并入。',
+  ].join('\n\n');

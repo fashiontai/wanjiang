@@ -103,6 +103,7 @@ export class DemoWorkbench extends Workbench {
             projectId: t.projectId,
             branch: `qunjiang/${t.id.toLowerCase()}`,
             base: uid(),
+            origin: '',
             port: Math.max(4309, ...this.state().worktrees.map((w) => w.port)) + 1,
             merged: false,
             path: '',
@@ -533,6 +534,9 @@ export class DemoWorkbench extends Workbench {
         planId: null,
         manual: '',
         released: false,
+        merged: null,
+        allowed: null,
+        conflict: [],
       };
       task.steps = toSteps(buildScript(task));
       this.emit({ type: 'task.created', task }, task);

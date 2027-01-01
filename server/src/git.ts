@@ -70,8 +70,8 @@ export async function inspectRepo(path: string) {
   return { dir, branch, dirty };
 }
 
-export async function addWorktree(tree: Tree, branch: string): Promise<string> {
-  const base = (await git(tree.repo, ['rev-parse', 'HEAD'])).trim();
+export async function addWorktree(tree: Tree, branch: string, at = 'HEAD'): Promise<string> {
+  const base = (await git(tree.repo, ['rev-parse', at])).trim();
   await git(tree.repo, ['worktree', 'add', '-b', branch, tree.dir, base]);
   return base;
 }
@@ -80,7 +80,8 @@ export async function addWorktree(tree: Tree, branch: string): Promise<string> {
 export async function commitAll(tree: Tree, base: string, message: string): Promise<string | null> {
   await inTree(tree, ['add', '-A']);
   const staged = await inTree(tree, ['diff', '--cached', '--name-only']);
-  if (staged.trim()) await inTree(tree, ['commit', '-q', '-m', message]);
+  // 解决冲突后内容可能和自己原来的一样，这时也要提交，才算把别人的改动合进来
+  if (staged.trim() || (await merging(tree))) await inTree(tree, ['commit', '-q', '-m', message]);
   const head = (await inTree(tree, ['rev-parse', 'HEAD'])).trim();
   return head === base ? null : head;
 }
@@ -121,6 +122,56 @@ export async function resetWorktree(
   if (head) await inTree(tree, ['update-ref', `refs/qunjiang/backup/${backup}`, head]);
   await inTree(tree, ['reset', '-q', '--hard', base]);
   await inTree(tree, ['clean', ignoredToo ? '-ffdxq' : '-fdq']);
+}
+
+const merging = (tree: Tree) =>
+  inTree(tree, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).then(
+    () => true,
+    () => false,
+  );
+
+export const headOf = async (tree: Tree) => (await inTree(tree, ['rev-parse', 'HEAD'])).trim();
+
+/** commit 里是不是已经有 part 的全部改动 */
+export const contains = (repo: string, commit: string, part: string) =>
+  git(repo, ['merge-base', '--is-ancestor', part, commit]).then(
+    () => true,
+    () => false,
+  );
+
+/** 丢掉没做完的合并。上次停在合并中间时，重来之前先回到干净的状态 */
+export async function settleTree(tree: Tree): Promise<void> {
+  await inTree(tree, ['merge', '--abort']).catch(() => {});
+  await inTree(tree, ['reset', '-q', '--hard']);
+}
+
+export const moveTo = (tree: Tree, commit: string) =>
+  inTree(tree, ['reset', '-q', '--hard', commit]);
+
+/** 合入另一个提交，返回冲突的文件。有冲突时停在冲突状态，由调用方决定怎么办 */
+export async function mergeIn(tree: Tree, commit: string, message: string): Promise<string[]> {
+  // 不用使用者本机记住过的冲突解法，平台不替人做这个决定
+  const args = ['-c', 'rerere.enabled=false', 'merge', '-q', '--no-ff', '-m', message, commit];
+  try {
+    await inTree(tree, args);
+    return [];
+  } catch (e) {
+    const out = await inTree(tree, ['diff', '--name-only', '--diff-filter=U']);
+    const files = out.split('\n').filter(Boolean);
+    if (!files.length) throw e;
+    return files;
+  }
+}
+
+/** 还留着冲突标记的文件 */
+export async function unresolved(dir: string, files: string[]): Promise<string[]> {
+  const left = await Promise.all(
+    files.map(async (f) => {
+      const text = await readFile(join(dir, f), 'utf8').catch(() => '');
+      return /^(<{7} |>{7} )/m.test(text) ? [f] : [];
+    }),
+  );
+  return left.flat();
 }
 
 /** 只用来检查的工作树：不带分支，内容随时可以丢掉 */

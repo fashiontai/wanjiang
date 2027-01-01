@@ -156,7 +156,15 @@ export class LiveWorkbench extends Workbench {
   async createPlan(plan: NewPlan): Promise<string | null> {
     return (await this.run<{ id: string }>('createPlan', { plan }))?.id ?? null;
   }
-  /** 前面任务的改动已经在自己的分支上了，可以开工 */
+  /** 高风险的任务，看过之后放行并入 */
+  allow(taskId: string) {
+    void this.run('allow', { taskId });
+  }
+  /** 整体验证没通过时，在方案里加一个任务接着修 */
+  repair(planId: string) {
+    return this.run('repair', { taskId: planId });
+  }
+  /** 前面的任务取消了，仍然让它开工 */
   unblock(taskId: string) {
     void this.run('unblock', { taskId });
   }

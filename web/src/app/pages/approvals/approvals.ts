@@ -40,7 +40,13 @@ export class ApprovalsPage {
   protected approve() {
     const a = this.current()!;
     this.wb.approve([a.id]);
-    this.ui.toast(a.kind === 'danger' ? this.t.toastAllowed : this.t.toastApproved(1));
+    this.ui.toast(
+      a.kind === 'danger'
+        ? this.t.toastAllowed
+        : this.wb.mode === 'live'
+          ? zh.standing.handed
+          : this.t.toastApproved(1),
+    );
     this.router.navigate(['/approvals'], { replaceUrl: true });
   }
   protected async reject() {

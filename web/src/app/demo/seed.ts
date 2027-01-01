@@ -579,6 +579,9 @@ export function createSeed(now: number): WorkState {
       planId: null,
       manual: '',
       released: false,
+      merged: null,
+      allowed: null,
+      conflict: [],
     };
     const script =
       r.stage === 'verifying' || r.stage === 'review' || r.stage === 'done'
@@ -700,6 +703,7 @@ export function createSeed(now: number): WorkState {
       projectId: t.projectId,
       branch: `qunjiang/${t.id.toLowerCase()}`,
       base: hash(`N-${900 + i}`),
+      origin: '',
       port: 4310 + i,
       merged: t.stage === 'done',
       path: '',

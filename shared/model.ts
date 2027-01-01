@@ -226,8 +226,14 @@ export interface Task {
   planId: string | null;
   /** 需要使用者亲自看什么，空字符串表示不需要 */
   manual: string;
-  /** 要等前面任务的，由使用者确认前面的改动已经就位后放行 */
+  /** 前面的任务没有并入，使用者仍然让它开工 */
   released: boolean;
+  /** 并入集成分支后的提交。并入不等于交付 */
+  merged: string | null;
+  /** 高风险的任务要使用者放行才并入，只对这个提交有效 */
+  allowed: string | null;
+  /** 带入别人的改动时冲突的文件，等开发者解决 */
+  conflict: string[];
 }
 
 export interface PlanItem {
@@ -282,7 +288,10 @@ export interface Worktree {
   taskId: string;
   projectId: string;
   branch: string;
+  /** 改动从这里算起。带入集成分支的新改动后会跟着移动 */
   base: string;
+  /** 没有被 Agent 改过的原始提交，初始化命令只在这里直接运行 */
+  origin: string;
   port: number;
   merged: boolean;
   path: string;
@@ -360,6 +369,14 @@ export type EventBody =
   | { type: 'finding'; id: string; patch: Partial<Finding> }
   | { type: 'round'; count: number }
   | { type: 'task.released' }
+  | { type: 'task.merged'; commit: string }
+  | { type: 'task.allowed'; commit: string }
+  | { type: 'conflict'; files: string[] }
+  /** 平台只是把别人的改动合了进来，原来的评审和查看结论继续有效 */
+  | { type: 'carried'; from: string; to: string }
+  /** 使用者批准了整个方案 */
+  | { type: 'delivered' }
+  | { type: 'worktree.base'; id: string; base: string }
   | { type: 'engine.changed'; id: EngineId; patch: EnginePatch }
   | { type: 'limit.changed'; limit: number }
   | { type: 'project.saved'; project: Project }

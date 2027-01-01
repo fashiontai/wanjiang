@@ -8,14 +8,16 @@
       [value]="command()"
       (input)="command.set(c.value)"
       [placeholder]="t.placeholder"
-      [disabled]="!idle()"
+      [disabled]="!idle() || whole()"
       aria-describedby="v-note"
       autocomplete="off"
       spellcheck="false"
     />
-    <button class="btn" [disabled]="!idle() || command().trim() === task().verify">
-      {{ z.common.save }}
-    </button>
+    @if (!whole()) {
+      <button class="btn" [disabled]="!idle() || command().trim() === task().verify">
+        {{ z.common.save }}
+      </button>
+    }
     <button
       type="button"
       class="btn"
@@ -59,10 +61,14 @@
       ></pre>
     }
     @if (r.id === 'final' && !r.run.ok && done()) {
-      <button type="button" class="btn mt-3" (click)="sendBack()">
-        <q-icon name="back" size="1rem" />
-        {{ t.sendBack }}
-      </button>
+      @if (whole()) {
+        <button type="button" class="btn mt-3" (click)="repair()">{{ z.standing.repair }}</button>
+      } @else {
+        <button type="button" class="btn mt-3" (click)="sendBack()">
+          <q-icon name="back" size="1rem" />
+          {{ t.sendBack }}
+        </button>
+      }
     }
   </section>
 } @empty {

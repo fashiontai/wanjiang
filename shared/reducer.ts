@@ -38,6 +38,9 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
             planId: e.task.planId ?? null,
             manual: e.task.manual ?? '',
             released: e.task.released ?? false,
+            merged: e.task.merged ?? null,
+            allowed: e.task.allowed ?? null,
+            conflict: e.task.conflict ?? [],
           },
         ],
       };
@@ -67,13 +70,37 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
       return patch(() => ({ rounds: e.count }));
     case 'task.released':
       return patch(() => ({ released: true }));
+    case 'task.merged':
+      return patch(() => ({ merged: e.commit }));
+    case 'task.allowed':
+      return patch(() => ({ allowed: e.commit }));
+    case 'conflict':
+      return patch(() => ({ conflict: e.files }));
+    case 'carried': {
+      const move = (commit: string) => (commit === e.from ? e.to : commit);
+      return patch((t) => ({
+        allowed: t.allowed && move(t.allowed),
+        reviews: t.reviews.map((x) => ({ ...x, commit: move(x.commit) })),
+        evidence: t.evidence.map((x) =>
+          x.kind === 'review' || x.kind === 'human' ? { ...x, commit: move(x.commit) } : x,
+        ),
+      }));
+    }
+    case 'delivered':
+      return {
+        ...s,
+        tasks: s.tasks.map((t) =>
+          t.planId === e.taskId && t.merged ? { ...t, deliveredAt: e.at } : t,
+        ),
+      };
     case 'baseline':
       return patch(() => ({ baseline: e.run }));
     case 'task.stage':
       return patch((t) => ({
         stage: e.stage,
         steps: e.steps,
-        deliveredAt: e.stage === 'done' && t.kind !== 'plan' ? e.at : null,
+        // 方案里的任务并入后还不算交付，等整个方案批准
+        deliveredAt: e.stage === 'done' && t.kind !== 'plan' && !t.merged ? e.at : null,
       }));
     case 'task.assigned':
       return patch(() => ({ assigneeId: e.assigneeId }));
@@ -92,6 +119,8 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
               reviews: [],
               findings: [],
               rounds: 0,
+              allowed: null,
+              conflict: [],
               steps: t.steps.map((x) => ({ ...x, done: false })),
             }
           : {}),
@@ -184,6 +213,7 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
             ...e.worktree,
             setup: e.worktree.setup === undefined ? '' : e.worktree.setup,
             check: e.worktree.check ?? null,
+            origin: e.worktree.origin ?? e.worktree.base,
           },
         ],
       };
@@ -191,6 +221,11 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
       return {
         ...s,
         worktrees: s.worktrees.map((w) => (w.id === e.id ? { ...w, setup: e.command } : w)),
+      };
+    case 'worktree.base':
+      return {
+        ...s,
+        worktrees: s.worktrees.map((w) => (w.id === e.id ? { ...w, base: e.base } : w)),
       };
     case 'worktree.check':
       return {
