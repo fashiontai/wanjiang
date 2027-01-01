@@ -249,9 +249,12 @@
                         </span>
                       </li>
                     } @empty {
-                      <li class="text-dim">
-                        {{ k.description || z.newTask.planState }}
-                      </li>
+                      <li class="text-dim">{{ planState() }}</li>
+                      @if (k.description) {
+                        <li class="break-words whitespace-pre-wrap text-dim">
+                          {{ z.newTask.planNoteFrom(k.description) }}
+                        </li>
+                      }
                     }
                   </ul>
                 </section>

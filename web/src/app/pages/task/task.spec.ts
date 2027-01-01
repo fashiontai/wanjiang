@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { answered } from '../../../../../shared/answer';
-import { Task } from '../../core/model';
+import { Approval, Task } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { DemoWorkbench } from '../../demo/demo-workbench';
 import { LiveWorkbench } from '../../live/live-workbench';
@@ -31,7 +31,7 @@ describe('任务页：没有改动代码的任务', () => {
     vi.unstubAllGlobals();
   });
 
-  async function show(patch: Partial<Task>) {
+  async function show(patch: Partial<Task>, approvals: Approval[] = []) {
     const s = demo.state();
     const task: Task = {
       ...s.tasks.find((t) => t.stage === 'review')!,
@@ -48,7 +48,7 @@ describe('任务页：没有改动代码的任务', () => {
     const wb = TestBed.inject(LiveWorkbench);
     wb.state.set({
       ...s,
-      approvals: [],
+      approvals: approvals.map((a) => ({ ...a, taskId: task.id, status: 'pending' as const })),
       tasks: [task],
       events: [
         { ...base, seq: 1, type: 'turn.input', text: '问题' },
@@ -93,6 +93,26 @@ describe('任务页：没有改动代码的任务', () => {
     const el = await show({ planId: 'N-1' });
     expect(el.textContent).toContain('这是一个示例项目');
     expect(button(el, '知道了')).toBeUndefined();
+  });
+
+  it('拆解的进展跟着实际状态走，补充说明另外显示', async () => {
+    const plan = { kind: 'plan' as const, stage: 'planned' as const, description: '别动登录' };
+    const ready = demo.state().approvals.find((a) => a.plan)!;
+    const danger = { ...ready, kind: 'danger' as const, plan: null };
+    const cases: [Partial<Task>, Approval[], string][] = [
+      [{ state: 'queued' }, [], '正在排队'],
+      [{ state: 'running' }, [], '主管正在读代码'],
+      [{ state: 'waiting' }, [danger], '等你批准后接着拆'],
+      [{ state: 'waiting' }, [ready], `共 ${ready.plan!.items.length} 个任务`],
+      [{ state: 'failed' }, [], '拆解停下了'],
+      [{ state: 'cancelled' }, [], '没有建任何任务'],
+    ];
+    for (const [patch, approvals, want] of cases) {
+      const text = (await show({ ...plan, ...patch }, approvals)).textContent!;
+      expect(text).toContain(want);
+      expect(text).toContain('你的补充说明：别动登录');
+      if (patch.state !== 'running') expect(text).not.toContain('主管正在读代码');
+    }
   });
 
   it('演示数据里没有这种任务', () => {

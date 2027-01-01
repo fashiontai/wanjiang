@@ -402,7 +402,16 @@ export const zh = {
     legacyUnblock: '已经合好，开始',
     look: (what: string) => `需要你亲自看：${what}`,
     looked: '看过了，没问题',
-    planState: '主管正在读代码，拆好后会请你确认。',
+    planState: {
+      queued: '正在排队，轮到后主管开始读代码。',
+      reading: '主管正在读代码，拆好后会请你确认。',
+      asking: '主管要运行一条命令，等你批准后接着拆。',
+      ready: (n: number) =>
+        `方案拆好了，共 ${n} 个任务。点右上角的「查看并确认方案」，你确认后才会建任务。`,
+      stopped: '拆解停下了，还没有拆出方案。可以用右上角的按钮接着来。',
+      dropped: '已经取消，没有建任何任务。',
+    },
+    planNoteFrom: (text: string) => `你的补充说明：${text}`,
     started: (n: number) => `已加入 ${n} 个任务`,
     held: '方案已放进审批中心',
     untitled: '新任务',

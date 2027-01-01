@@ -98,6 +98,26 @@ export class TaskPage {
   protected readonly made = computed(() =>
     this.wb.state().tasks.filter((k) => k.planId === this.id()),
   );
+  /** 还没建出任务时，说清拆解走到哪了 */
+  protected readonly planState = computed(() => {
+    const t = zh.newTask.planState;
+    const a = this.approval();
+    if (a?.plan) return t.ready(a.plan.items.length);
+    if (a) return t.asking;
+    switch (this.task()!.state) {
+      case 'queued':
+        return t.queued;
+      case 'cancelling':
+      case 'cancelled':
+        return t.dropped;
+      case 'paused':
+      case 'failed':
+      case 'interrupted':
+        return t.stopped;
+      default:
+        return t.reading;
+    }
+  });
   protected standing(k: Task) {
     return standing(k, this.wb.state().tasks);
   }
