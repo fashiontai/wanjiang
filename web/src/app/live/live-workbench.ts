@@ -168,6 +168,10 @@ export class LiveWorkbench extends Workbench {
   unblock(taskId: string) {
     void this.run('unblock', { taskId });
   }
+  /** 只给了回答的任务，看过后结束 */
+  acknowledge(taskId: string) {
+    void this.run('acknowledge', { taskId });
+  }
   looked(taskId: string) {
     void this.run('looked', { taskId });
   }

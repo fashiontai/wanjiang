@@ -30,6 +30,27 @@
     }
   </header>
 
+  @if (live) {
+    <section class="mt-2 flex flex-none items-center gap-3" [attr.aria-label]="z.intent.ask">
+      <h2 class="flex-none pr-2 text-lg font-semibold">{{ z.intent.ask }}</h2>
+      @for (x of intents; track x) {
+        <button
+          type="button"
+          class="card flex min-w-0 flex-1 items-center gap-3 px-3.5 py-2 text-left transition-colors hover:border-white/40"
+          (click)="ui.newTask('', undefined, x)"
+        >
+          <span class="grid size-8 flex-none place-items-center rounded-lg bg-white/8 text-brand">
+            <q-icon [name]="icons[x]" size="1.1rem" />
+          </span>
+          <span class="min-w-0">
+            <b class="block font-semibold">{{ z.intent[x].name }}</b>
+            <span class="block truncate text-xs text-dim">{{ z.intent[x].note }}</span>
+          </span>
+        </button>
+      }
+    </section>
+  }
+
   <section class="mt-2 grid flex-none grid-cols-[1fr_24rem_1fr] items-end gap-8">
     <dl class="flex gap-9 self-center">
       @for (x of stats(); track x.label) {
@@ -73,7 +94,7 @@
       <figcaption class="mb-1 text-right text-xs text-faint">
         {{ t.chart }} · {{ wb.mode === 'demo' ? t.trend : z.live.trend }}
       </figcaption>
-      <div class="flex h-[8.2rem] items-end justify-end gap-3">
+      <div class="flex items-end justify-end gap-3 {{ live ? 'h-[6.4rem]' : 'h-[8.2rem]' }}">
         @for (b of bars(); track b.label) {
           <div class="flex h-full w-16 flex-col items-center justify-end gap-1 text-xs">
             <span class="tabular-nums" [class.font-bold]="b.today" [class.text-dim]="!b.today">
@@ -97,7 +118,11 @@
       class="relative mx-auto grid w-full gap-x-6"
       [style.max-width.rem]="cols().length < 4 ? cols().length * 24 : null"
       [style.grid-template-columns]="'repeat(' + cols().length + ', minmax(0, 1fr))'"
-      style="grid-template-rows: 2.1rem auto 1.5rem minmax(15rem, 1fr) 1.5rem auto"
+      [style.grid-template-rows]="
+        live
+          ? '2.1rem auto 1rem minmax(13rem, 1fr) 1rem auto'
+          : '2.1rem auto 1.5rem minmax(15rem, 1fr) 1.5rem auto'
+      "
     >
       <div
         class="pointer-events-none absolute top-0 h-[2.1rem]"

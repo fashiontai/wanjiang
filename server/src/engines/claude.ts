@@ -8,10 +8,10 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { Capability } from '../../../shared/model.ts';
+import type { Capability, EngineModel } from '../../../shared/model.ts';
 import { messageOf } from '../errors.ts';
 import { killTree } from '../procs.ts';
 import { redact, splitCommand, tail } from './command.ts';
@@ -135,16 +135,19 @@ export const claude: EngineAdapter = {
         detail: '请在终端运行 claude 登录，或设置 API Key，再重新检测',
       };
     const capabilities = await readCapabilities();
+    const models = await readModels([bin, ...args]);
     if (major !== '2.1')
       return {
         version,
         capabilities,
+        models,
         status: 'untested-version',
         detail: '接口可能有变化，还没有验证过这个版本',
       };
     return {
       version,
       capabilities,
+      models,
       status: 'ready',
       detail: (await canFence([bin, ...args]))
         ? ''
@@ -159,6 +162,52 @@ export const claude: EngineAdapter = {
     return begin(command, isolated, input, hooks);
   },
 };
+
+/** 只启动和握手，不发送任何消息，所以不消耗额度；也不加载使用者的钩子和插件 */
+export async function readModels([bin, ...args]: string[]): Promise<EngineModel[]> {
+  let child: ChildProcess | undefined;
+  const silent = Promise.withResolvers<void>();
+  const q = query({
+    prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
+      await silent.promise;
+    })(),
+    options: {
+      cwd: tmpdir(),
+      env: { ...inherited(), CLAUDE_AGENT_SDK_CLIENT_APP: 'qunjiang' },
+      settingSources: [],
+      persistSession: false,
+      pathToClaudeCodeExecutable: bin,
+      spawnClaudeCodeProcess: (o) => {
+        const c = spawn(bin, [...args, ...o.args], {
+          cwd: o.cwd,
+          env: o.env,
+          stdio: ['pipe', 'pipe', 'ignore'],
+          detached: true,
+        });
+        child = c;
+        c.stdin.on('error', () => {});
+        return c;
+      },
+    },
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, no) => {
+    timer = setTimeout(() => no(new Error('超时')), 15_000);
+  });
+  try {
+    const list = await Promise.race([q.supportedModels(), late]);
+    return list
+      .filter((m) => m.value !== 'default')
+      .map((m) => ({ id: m.value, name: m.displayName, note: m.description }));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+    if (child?.pid && child.exitCode === null) await killTree(child.pid);
+    silent.resolve();
+    q.close();
+  }
+}
 
 function begin(command: string[], isolated: boolean, input: RunInput, hooks: RunHooks): EngineRun {
   const ended = Promise.withResolvers<RunResult>();

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { Capability, Permission } from '../../../shared/model.ts';
+import type { Capability, EngineModel, Permission } from '../../../shared/model.ts';
 import { messageOf } from '../errors.ts';
 import { redact, splitCommand, tail } from './command.ts';
 import type {
@@ -87,11 +87,13 @@ export const codex: EngineAdapter = {
         };
       }
       const capabilities = await readCapabilities(rpc, projectPaths);
+      const models = await readModels(rpc);
       return VERIFIED.test(version)
-        ? { version, capabilities, status: 'ready', detail: '' }
+        ? { version, capabilities, models, status: 'ready', detail: '' }
         : {
             version,
             capabilities,
+            models,
             status: 'untested-version',
             detail: '接口可能有变化，还没有验证过这个版本',
           };
@@ -278,6 +280,22 @@ function report(item: any, hooks: RunHooks) {
 }
 
 /** 只读名称和来源。MCP 配置里可能有密钥，只取服务名。 */
+async function readModels(rpc: Rpc): Promise<EngineModel[]> {
+  try {
+    const list: EngineModel[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: any = await rpc.call('model/list', { cursor });
+      for (const m of page.data)
+        list.push({ id: m.id, name: m.displayName || m.id, note: m.description ?? '' });
+      cursor = page.nextCursor ?? null;
+    } while (cursor && list.length < 200);
+    return list;
+  } catch {
+    return [];
+  }
+}
+
 async function readCapabilities(rpc: Rpc, cwds: string[]): Promise<Capability[]> {
   const base = { engines: ['codex' as const] };
   const skills = await rpc.call('skills/list', { cwds: cwds.length ? cwds : [process.cwd()] });

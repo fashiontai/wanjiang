@@ -39,8 +39,13 @@ export class LogView {
   protected readonly follow = signal(true);
   protected readonly lines = computed(() => {
     const keep = KEEP[this.filter()];
+    let changed = this.wb.mode === 'demo';
     return this.wb.eventsOf(this.task().id).flatMap((e) => {
-      const d = describe(e, this.wb);
+      if (e.type === 'changes') changed = true;
+      if (e.type === 'run.started' && e.mode === 'fresh') changed = false;
+      // 没有改动就没有东西要审批，不能写成「待审批」
+      const empty = !changed && e.type === 'task.stage' && e.stage === 'review';
+      const d = empty ? { tone: 'mark' as const, text: zh.answer.ended } : describe(e, this.wb);
       return d && (!keep || keep.includes(d.tone)) ? [{ seq: e.seq, at: clock(e.at), ...d }] : [];
     });
   });

@@ -1,3 +1,4 @@
+import { Intent } from '../core/intents';
 import { zh } from '../core/zh';
 import type { ReasonText } from './reason-dialog/reason-dialog';
 import { Dialog } from '@angular/cdk/dialog';
@@ -51,10 +52,10 @@ export class Ui {
     if (this.zooming === transition) this.morph.set(null);
   }
 
-  async newTask(goal = '', groupId?: string) {
+  async newTask(goal = '', groupId?: string, intent?: Intent) {
     if (currentWorkspace() === 'live') {
       const { TaskDialog } = await import('../pages/task-dialog/task-dialog');
-      return this.open(TaskDialog, { goal, groupId }, '46rem');
+      return this.open(TaskDialog, { goal, groupId, intent }, '46rem');
     }
     const { PlanDialog } = await import('../pages/plan-dialog/plan-dialog');
     return this.open(PlanDialog, { goal, groupId }, '52rem');

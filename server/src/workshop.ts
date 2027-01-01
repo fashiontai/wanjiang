@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { answered } from '../../shared/answer.ts';
+import { DEFAULT_MODEL } from '../../shared/agents.ts';
 import { touchedChecks } from '../../shared/checks.ts';
+import { starterCrew } from '../../shared/crew.ts';
 import { groupFromDraft } from '../../shared/groups.ts';
 import type {
   Agent,
@@ -36,6 +39,7 @@ import {
   commitAll,
   contains,
   dropCheckTree,
+  freeBranch,
   headOf,
   inspectRepo,
   mergeIn,
@@ -131,6 +135,10 @@ const ACTIVE: RunState[] = ['running', 'pausing', 'resuming', 'cancelling', 'col
  * 真实工作区。负责调度、审批和恢复；状态全部由事件算出来。
  * 和演示引擎不同，这里的每个事件都来自引擎、Git 或使用者的操作。
  */
+/** null 表示用引擎默认模型 */
+const modelOf = ({ model }: Agent) =>
+  model.trim() === DEFAULT_MODEL ? null : model.trim() || null;
+
 export class Workshop {
   state: WorkState;
   private readonly store: EventStore;
@@ -239,12 +247,31 @@ export class Workshop {
       this.engine(id).command,
       this.state.projects.map((p) => p.path),
     );
-    this.emit({ type: 'engine.changed', id, patch: report });
+    this.emit({ type: 'engine.changed', id, patch: { models: [], ...report } });
     this.emit({
       type: 'capabilities',
       list: [...this.state.capabilities.filter((c) => !c.engines.includes(id)), ...capabilities],
     });
+    this.staff();
     this.schedule();
+  }
+
+  /** 第一次知道本机有哪些引擎可用时，把默认小组补齐。只做一次，之后怎么改都由使用者决定 */
+  private staff() {
+    const engines = this.state.engines.filter((e) => this.adapters[e.id]);
+    const ready = engines.filter((e) => e.status === 'ready').map((e) => e.id);
+    if (!ready.length || engines.some((e) => e.status === 'checking')) return;
+    const group = this.state.groups.find((g) => g.id === 'default');
+    if (!group || this.state.events.some((e) => e.type === 'crew.ready')) return;
+    const members = this.state.agents.filter((a) => a.groupId === group.id);
+    const keep = new Set(
+      this.state.events.flatMap((e) => (e.type === 'agent.saved' ? [e.agent.id] : [])),
+    );
+    const agents = starterCrew(members, ready, { groupId: group.id, keep });
+    // 原来没有审查成员，交叉评审没法开；现在有了就默认打开
+    const crossReview = group.crossReview || !members.some((a) => a.role === 'reviewer');
+    this.emit({ type: 'group.saved', group: { ...group, crossReview }, agents });
+    this.emit({ type: 'crew.ready' });
   }
 
   async setEngine(id: EngineId, patch: EnginePatch) {
@@ -498,7 +525,7 @@ export class Workshop {
     const { dirty } = await inspectRepo(project.path);
     await this.dropPlanTree(plan);
     const n = plan.id.slice(2);
-    const branch = `qunjiang/plan-${n}`;
+    const branch = await freeBranch(project.path, `qunjiang/plan-${n}`);
     const path = join(this.home, 'worktrees', project.id, `${plan.id.toLowerCase()}-all`);
     const base = await addWorktree({ repo: project.path, dir: path }, branch);
     if (dirty) {
@@ -554,6 +581,14 @@ export class Workshop {
     if (early.length) throw new UserError(`还要等 ${early.join('、')} 做完`);
     this.emit({ type: 'task.released' }, taskId);
     this.schedule();
+  }
+
+  /** 只给了回答、没有改动代码的任务，使用者看过后结束 */
+  acknowledge(taskId: string) {
+    const t = this.task(taskId);
+    if (!answered(t) || t.state !== 'waiting' || this.live.has(taskId))
+      throw new UserError('现在没有要你看的回答');
+    this.emit({ type: 'task.closed' }, taskId);
   }
 
   /** 使用者亲自看过当前的改动，认为没问题 */
@@ -1098,7 +1133,7 @@ export class Workshop {
         repo: this.tree(this.task(id), w.path).repo,
         text,
         sessionId: this.resumable(this.task(id)),
-        model: agent.model && agent.model !== '引擎默认' ? agent.model : null,
+        model: modelOf(agent),
         permission: planning ? 'read' : agent.permission,
         instructions: planning
           ? `${agent.instructions}\n你是主管，只读代码、拆任务，不修改任何文件。`
@@ -1568,7 +1603,7 @@ export class Workshop {
           repo: this.tree(t, '').repo,
           text,
           sessionId,
-          model: agent.model && agent.model !== '引擎默认' ? agent.model : null,
+          model: modelOf(agent),
           // 要能新建复现文件。这个工作树里的东西之后都会丢掉
           permission: agent.permission === 'ask' ? 'ask' : 'write',
           instructions: `${agent.instructions}\n你是代码评审者，只找错误，不修改已有代码。不要提交、推送或切换分支。`,
@@ -1975,7 +2010,7 @@ export class Workshop {
     if (old) throw new UserError('工作树目录不见了，可能被手动删除。请取消这个任务后重新下达');
     const project = this.state.projects.find((p) => p.id === t.projectId)!;
     const path = join(this.home, 'worktrees', project.id, id.toLowerCase());
-    const branch = `qunjiang/${id.toLowerCase()}`;
+    const branch = await freeBranch(project.path, `qunjiang/${id.toLowerCase()}`);
     const where = { repo: project.path, dir: path };
     const plan = this.planOf(t);
     const all = plan && this.worktree(plan.id);
@@ -2046,7 +2081,9 @@ export class Workshop {
           t.description,
           t.acceptance.length ? `验收标准：\n${t.acceptance.map((a) => `- ${a}`).join('\n')}` : '',
           t.scope.length ? `改动范围：${t.scope.join('、')}` : '',
-          '完成后用几句中文说明改了什么、怎么验证的。',
+          this.agent(t.assigneeId).permission === 'read'
+            ? '这次只读代码，不修改任何文件。直接用中文回答，用纯文字分段，不用 Markdown 的标题、加粗、表格和链接；提到文件时写仓库里的相对路径。'
+            : '完成后用几句中文说明改了什么、怎么验证的。',
         ];
     const opening = fresh
       ? first

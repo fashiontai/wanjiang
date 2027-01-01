@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { answered } from '../../../../../shared/answer';
 import { clock } from '../../core/format';
 import { Agent, Task } from '../../core/model';
 import { Workbench } from '../../core/workbench';
@@ -75,6 +76,7 @@ export class Chat {
   protected hint(t: Task) {
     if (this.wb.mode === 'live' && t.stage === 'verifying') return zh.live.chatChecking;
     if (t.state === 'running') return zh.task.chatHint;
+    if (answered(t)) return zh.answer.hint;
     const review = this.wb.mode === 'live' && t.stage === 'review' && t.state === 'waiting';
     return review ? zh.live.chatReview : zh.task.chatQueued;
   }

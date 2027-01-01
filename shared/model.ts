@@ -54,6 +54,14 @@ export interface Project {
   ports: number[];
 }
 
+/** 引擎自己报告的可选模型 */
+export interface EngineModel {
+  id: string;
+  name: string;
+  /** 厂商写的说明，原文照搬 */
+  note: string;
+}
+
 export interface Engine {
   id: EngineId;
   name: string;
@@ -63,6 +71,8 @@ export interface Engine {
   status: EngineStatus;
   /** 不可用时的具体原因 */
   detail: string;
+  /** 没读到时为空，界面改成手动填写 */
+  models: EngineModel[];
 }
 
 export interface Agent {
@@ -332,7 +342,9 @@ export interface Capability {
   note: string;
 }
 
-export type EnginePatch = Partial<Pick<Engine, 'status' | 'command' | 'version' | 'detail'>>;
+export type EnginePatch = Partial<
+  Pick<Engine, 'status' | 'command' | 'version' | 'detail' | 'models'>
+>;
 
 export type EventBody =
   | { type: 'task.created'; task: Task }
@@ -355,6 +367,8 @@ export type EventBody =
     }
   | { type: 'group.saved'; group: Group; agents: Agent[] }
   | { type: 'agent.saved'; agent: Agent }
+  /** 默认小组已经补齐过，以后不再自动加人 */
+  | { type: 'crew.ready' }
   | { type: 'memory.added'; groupId: string; text: string }
   | { type: 'worktree.created'; worktree: Worktree }
   | { type: 'worktree.setup'; id: string; command: string | null }
@@ -376,6 +390,8 @@ export type EventBody =
   | { type: 'carried'; from: string; to: string }
   /** 使用者批准了整个方案 */
   | { type: 'delivered' }
+  /** 只给了回答的任务，使用者看过后结束。没有改动，不算交付 */
+  | { type: 'task.closed' }
   | { type: 'worktree.base'; id: string; base: string }
   | { type: 'engine.changed'; id: EngineId; patch: EnginePatch }
   | { type: 'limit.changed'; limit: number }

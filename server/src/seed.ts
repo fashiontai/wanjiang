@@ -11,6 +11,7 @@ const engines: Engine[] = [
     command: 'codex app-server',
     status: 'checking',
     detail: '',
+    models: [],
   },
   {
     id: 'agy',
@@ -20,6 +21,7 @@ const engines: Engine[] = [
     command: 'agy acp --process-per-session',
     status: 'checking',
     detail: '',
+    models: [],
   },
   {
     id: 'claude',
@@ -29,6 +31,7 @@ const engines: Engine[] = [
     command: 'claude',
     status: 'checking',
     detail: '',
+    models: [],
   },
 ];
 

@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
-import type { Capability } from '../../../shared/model.ts';
+import type { Capability, EngineModel } from '../../../shared/model.ts';
 import { messageOf, UserError } from '../errors.ts';
 import { redact, splitCommand, tail } from './command.ts';
 import type {
@@ -46,6 +46,14 @@ const MODEL_WAIT_MS = 60_000;
 const ASK_FIRST =
   /(^|[\s;&|(`])(security|curl|wget|ssh|scp|sftp|rsync|nc|ncat|telnet|ftp|docker|podman|kubectl|brew|sudo|gh|glab|git\s+(push|fetch|pull|clone|remote|submodule)|(npm|pnpm|yarn|bun)\s+(i|ci|install|add|publish|dlx|create)|npx|pnpx|bunx|pip3?\s+install|uvx|cargo\s+(install|publish)|go\s+(get|install))\b/;
 
+/** agy models 的每一行是「编号 制表符 名字」，没有说明 */
+export const parseModels = (out: string): EngineModel[] =>
+  [...out.matchAll(/^(\S+)\t+(.+)$/gm)].map(([, id, name]) => ({
+    id,
+    name: name.trim(),
+    note: '',
+  }));
+
 export const agy: EngineAdapter = {
   usageScope: 'turn',
   async check(command): Promise<EngineReport> {
@@ -77,15 +85,17 @@ export const agy: EngineAdapter = {
       };
     }
     const capabilities = await readCapabilities();
+    const list = parseModels(models);
     if (!VERIFIED.test(version)) {
       return {
         version,
         capabilities,
+        models: list,
         status: 'untested-version',
         detail: '接口可能有变化，还没有验证过这个版本',
       };
     }
-    return { version, capabilities, status: 'ready', detail: await cautions() };
+    return { version, capabilities, models: list, status: 'ready', detail: await cautions() };
   },
 
   async run(input, hooks): Promise<EngineRun> {

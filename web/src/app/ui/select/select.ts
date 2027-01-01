@@ -16,6 +16,8 @@ import { Icon } from '../icon/icon';
 export interface Option<T extends string = string> {
   value: T;
   label: string;
+  /** 展开后显示在名字下面的说明 */
+  note?: string;
 }
 
 @Component({

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { answered } from '../../shared/answer.ts';
 import type { Task, WorkEvent } from '../../shared/model.ts';
 import type { EngineAdapter, RunHooks, RunInput, RunResult } from '../src/engines/engine.ts';
 import { listProcs } from '../src/procs.ts';
@@ -118,6 +119,67 @@ test('完整一轮：引擎确认后才算运行，结束后由平台提交改�
     ['a.txt'],
   );
   assert.ok(run.closed);
+  await w.shutdown();
+});
+
+test('只回答问题、没有改动：看过后结束，不算交付；也可以接着问', async () => {
+  const { w, runs, create, task } = await setup();
+  const id = create('介绍一下这个项目');
+  const first = await until(() => runs[0]);
+  first.hooks.started();
+  first.hooks.acked();
+  assert.throws(() => w.acknowledge(id), /没有要你看的回答/, '还在运行时不能结束');
+  first.hooks.say('这是一个示例项目', '这是一个示例项目');
+  first.end();
+  await until(() => task(id).state === 'waiting');
+  assert.ok(answered(task(id)));
+
+  await w.send(id, '再详细一点');
+  const second = await until(() => runs[1]);
+  second.hooks.started();
+  second.hooks.acked();
+  second.hooks.say('里面只有一个文件', '里面只有一个文件');
+  second.end();
+  await until(() => task(id).state === 'waiting');
+  w.acknowledge(id);
+  const t = task(id);
+  assert.equal(t.state, 'finished');
+  assert.equal(t.stage, 'done');
+  assert.equal(t.deliveredAt, null, '没有改动，不能算进交付');
+  assert.throws(() => w.acknowledge(id), /没有要你看的回答/);
+  assert.equal(replay(w.state.events).tasks[0].state, 'finished', '重启后仍是结束');
+  await w.shutdown();
+});
+
+test('仓库里留着以前的同名分支：换个名字接着做，旧分支不动', async () => {
+  const { w, repo, runs, create, task } = await setup();
+  await git(repo, ['branch', 'qunjiang/n-1']);
+  await git(repo, ['branch', 'qunjiang/n-1-2']);
+  const old = await git(repo, ['rev-parse', 'qunjiang/n-1']);
+  const id = create();
+  const run = await until(() => runs[0]);
+  run.hooks.started();
+  run.hooks.acked();
+  writeFileSync(join(run.input.cwd, 'a.txt'), '改好了\n');
+  run.end();
+  await until(() => task(id).stage === 'review');
+  assert.equal(w.state.worktrees[0].branch, 'qunjiang/n-1-3');
+  assert.equal(await git(repo, ['rev-parse', 'qunjiang/n-1']), old);
+  await w.shutdown();
+});
+
+test('有改动的任务不能用「知道了」跳过审批', async () => {
+  const { w, runs, create, task } = await setup();
+  const id = create();
+  const run = await until(() => runs[0]);
+  run.hooks.started();
+  run.hooks.acked();
+  writeFileSync(join(run.input.cwd, 'a.txt'), '改好了\n');
+  run.end();
+  await until(() => task(id).stage === 'review');
+  assert.ok(!answered(task(id)));
+  assert.throws(() => w.acknowledge(id), /没有要你看的回答/);
+  assert.equal(task(id).state, 'waiting');
   await w.shutdown();
 });
 
@@ -785,6 +847,7 @@ test('拆解：主管只读代码，确认前不建任务，确认后按依赖�
 
   const edited = structuredClone(a.plan!);
   edited.items[0].title = '改过的标题';
+  edited.review = false;
   await w.confirmPlan(a.id, edited);
   const [, first, second, third] = w.state.tasks;
   assert.deepEqual(
@@ -878,10 +941,8 @@ test('拆解：等确认时服务重启，方案还在；拆到一半重启可�
   assert.equal(task(id, last).state, 'waiting');
   await last.confirmPlan(plan(last)!.id, { ...plan(last)!.plan!, review: true });
   // 每个任务都评审，自动选一位审查成员
-  assert.equal(
-    last.state.agents.find((a) => a.id === last.state.tasks[1].reviewerId)?.name,
-    '审查 1',
-  );
+  const chosen = last.state.tasks[1].reviewerId;
+  assert.equal(last.state.agents.find((a) => a.id === chosen)?.role, 'reviewer');
   await last.shutdown();
 });
 

@@ -74,17 +74,19 @@
 
     @if (!planning() || whole()) {
       <ol class="flex flex-none items-center gap-2 px-5 pt-3 text-sm" [attr.aria-label]="t.stages">
-        @for (s of stages; track s; let i = $index) {
+        @for (s of stages(); track s; let i = $index) {
           @if (i) {
             <li class="h-px w-8 bg-edge" aria-hidden="true"></li>
           }
           <li
             class="flex items-center gap-1.5"
-            [attr.aria-current]="s === k.stage ? 'step' : null"
+            [attr.aria-current]="i === at() ? 'step' : null"
             [class.text-faint]="i > at()"
             [class.text-dim]="i < at()"
             [class.font-semibold]="i === at()"
-            [class.text-you]="s === k.stage && s === 'review'"
+            [class.text-you]="
+              i === at() && (s === 'review' || (answered() && k.state === 'waiting'))
+            "
           >
             @if (verdict(s); as v) {
               @if (v.state === 'none') {
@@ -104,7 +106,7 @@
               @if (i < at() || k.stage === 'done') {
                 <q-icon name="check" size="0.95rem" class="text-ok" />
               }
-              {{ s === 'done' && k.merged && !k.deliveredAt ? z.standing.merged : z.stage[s] }}
+              {{ nameOf(s) }}
             }
           </li>
         }
@@ -166,16 +168,27 @@
       }
     }
 
-    @if (live && k.stage === 'review' && k.state === 'waiting' && tree(); as w) {
+    @if (answered() && k.state === 'waiting') {
+      <div
+        class="mx-5 mt-3 flex flex-none items-center gap-3 rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm"
+      >
+        <span class="flex-1 leading-relaxed">{{ z.answer.banner }}</span>
+        <button type="button" class="btn btn-primary" (click)="acknowledge()">
+          {{ z.answer.got }}
+        </button>
+      </div>
+    } @else if (live && k.stage === 'review' && k.state === 'waiting' && tree(); as w) {
       <p
         class="mx-5 mt-3 flex-none rounded-xl border border-line bg-col px-4 py-3 text-sm leading-relaxed"
       >
         {{
           whole()
             ? z.standing.whole(w.branch)
-            : into()
-              ? z.standing.mine(w.branch)
-              : z.live.review(w.branch)
+            : !k.commit
+              ? z.standing.idle
+              : into()
+                ? z.standing.mine(w.branch)
+                : z.live.review(w.branch)
         }}
       </p>
     }
@@ -243,7 +256,16 @@
                   </ul>
                 </section>
               }
-              @if (!whole()) {
+              @if (reply(); as text) {
+                <section class="card p-5">
+                  <h2 class="mb-3 font-semibold">{{ z.answer.title }}</h2>
+                  <p
+                    class="text-sm leading-relaxed break-words whitespace-pre-wrap"
+                    [textContent]="text"
+                  ></p>
+                </section>
+              }
+              @if (!whole() && (k.steps.length || !reply())) {
                 <section class="card p-5">
                   <h2 class="mb-3 font-semibold">{{ t.steps }}</h2>
                   <ol class="grid gap-2.5 text-sm">
@@ -276,7 +298,7 @@
                   </ol>
                 </section>
               }
-              @if (!planning()) {
+              @if (!planning() && (k.acceptance.length || !reply())) {
                 <section class="card p-5">
                   <h2 class="mb-3 font-semibold">{{ t.acceptance }}</h2>
                   <ul class="grid gap-2 text-sm">

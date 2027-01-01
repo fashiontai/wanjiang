@@ -173,7 +173,7 @@
                 inputId="a-engine"
                 [options]="engineOptions()"
                 [value]="f.engine"
-                (valueChange)="set({ engine: $event })"
+                (valueChange)="pickEngine($event)"
               />
               @if (lacks(); as l) {
                 <p class="mt-1.5 text-xs text-you" role="status">
@@ -183,15 +183,38 @@
             </div>
             <div>
               <label class="label" for="a-model">{{ t.model }}</label>
-              <input
-                #md
-                id="a-model"
-                class="field"
-                [value]="f.model"
-                (input)="set({ model: md.value })"
-              />
-              @if (wb.mode === 'live') {
-                <p class="mt-1.5 text-xs text-dim">{{ z.live.modelHint }}</p>
+              @if (typing() || !wb.engine(f.engine).models.length) {
+                <input
+                  #md
+                  id="a-model"
+                  class="field"
+                  autocomplete="off"
+                  spellcheck="false"
+                  [value]="f.model"
+                  (input)="set({ model: md.value })"
+                />
+                <p class="mt-1.5 flex items-center gap-2 text-xs text-dim">
+                  @if (wb.engine(f.engine).models.length) {
+                    {{ t.modelTypeNote }}
+                    <button
+                      type="button"
+                      class="text-info hover:underline"
+                      (click)="typing.set(false)"
+                    >
+                      {{ t.modelBack }}
+                    </button>
+                  } @else if (wb.mode === 'live') {
+                    {{ t.modelUnread }}
+                  }
+                </p>
+              } @else {
+                <q-select
+                  inputId="a-model"
+                  [options]="models()"
+                  [value]="f.model || models()[0].value"
+                  (valueChange)="pickModel($event)"
+                />
+                <p class="mt-1.5 text-xs text-dim">{{ t.modelFrom }}</p>
               }
             </div>
             <div class="col-span-2">

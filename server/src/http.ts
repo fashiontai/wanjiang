@@ -40,6 +40,7 @@ const commands: Record<string, (w: Workshop, b: Body) => unknown> = {
   confirmPlan: (w, b) => w.confirmPlan(str(b, 'approvalId'), obj<Plan>(b, 'plan')),
   unblock: (w, b) => w.unblock(str(b, 'taskId')),
   looked: (w, b) => w.looked(str(b, 'taskId')),
+  acknowledge: (w, b) => w.acknowledge(str(b, 'taskId')),
   allow: (w, b) => w.allow(str(b, 'taskId')),
   repair: (w, b) => w.repair(str(b, 'taskId'), ''),
   pause: (w, b) => w.pause(str(b, 'taskId')),

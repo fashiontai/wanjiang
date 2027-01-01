@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { answered } from '../../../../../shared/answer';
 import { STAGES, Task } from '../../core/model';
 import { standing } from '../../core/standing';
 import { Workbench } from '../../core/workbench';
@@ -61,12 +62,26 @@ export class Board {
   );
   protected readonly others = computed(() => this.waiting().filter((a) => a.kind !== 'delivery'));
   protected readonly columns = computed(() =>
-    STAGES.map((stage) => ({
-      stage,
-      tasks: this.tasks()
-        .filter((t) => t.stage === stage)
-        .sort((a, b) => (stage === 'done' ? (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0) : 0)),
-    })),
+    STAGES.map((stage) => {
+      // 只给了回答的没有东西要审批，直接放到最后一列
+      const tasks = this.tasks().filter((t) => (answered(t) ? 'done' : t.stage) === stage);
+      const mixed = stage === 'done' && tasks.some(answered);
+      return {
+        stage,
+        name: mixed ? zh.answer.column : zh.stage[stage],
+        // 最后一列里，还没看过的回答排在最前面，其余新的在前
+        tasks:
+          stage === 'done'
+            ? tasks
+                .reverse()
+                .sort(
+                  (a, b) =>
+                    Number(b.state === 'waiting') - Number(a.state === 'waiting') ||
+                    (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0),
+                )
+            : tasks,
+      };
+    }),
   );
   /** 现场优先放验证中的任务，再放开发中的 */
   protected readonly site = computed(() =>
@@ -154,6 +169,7 @@ export class Board {
     }
   }
 
+  protected readonly answered = answered;
   protected stepNo(t: Task) {
     return Math.min(t.steps.filter((s) => s.done).length + 1, t.steps.length);
   }

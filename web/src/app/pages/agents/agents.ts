@@ -9,8 +9,8 @@ import {
   untracked,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { COLORS, makeAgent } from '../../core/agents';
-import { Agent, Permission, Role, Shape } from '../../core/model';
+import { COLORS, DEFAULT_MODEL, makeAgent } from '../../core/agents';
+import { Agent, EngineId, Permission, Role, Shape } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
 import { Chat } from '../../ui/chat/chat';
@@ -19,6 +19,9 @@ import { Select } from '../../ui/select/select';
 import { Face, SHAPES } from '../../ui/face/face';
 import { Icon } from '../../ui/icon/icon';
 import { Ui } from '../../ui/ui';
+
+/** 下拉里的「手动填写」，不会被保存 */
+const TYPE_IN = '\u0000type';
 
 @Component({
   selector: 'q-agents',
@@ -54,6 +57,32 @@ export class AgentsPage {
       .state()
       .engines.map((e) => ({ value: e.id, label: `${e.name} · ${zh.engineStatus[e.status]}` })),
   );
+  /** 点了「手动填写」，用输入框代替下拉 */
+  protected readonly typing = signal(false);
+  protected readonly models = computed(() => {
+    const f = this.form();
+    if (!f) return [];
+    const engine = this.wb.engine(f.engine);
+    const t = this.t;
+    const known = engine.models.map((m) => ({ value: m.id, label: m.name, note: m.note }));
+    const odd = f.model !== DEFAULT_MODEL && !engine.models.some((m) => m.id === f.model);
+    return [
+      { value: DEFAULT_MODEL, label: t.modelDefault, note: t.modelDefaultNote(engine.name) },
+      // 以前填过、现在列表里没有的，照实显示，不悄悄换掉
+      ...(odd && f.model ? [{ value: f.model, label: t.modelOdd(f.model), note: '' }] : []),
+      ...known,
+      { value: TYPE_IN, label: t.modelType, note: '' },
+    ];
+  });
+  protected pickModel(model: string) {
+    if (model === TYPE_IN) this.typing.set(true);
+    else this.set({ model });
+  }
+  /** 模型名各家不通用，换引擎后回到默认 */
+  protected pickEngine(engine: EngineId) {
+    this.typing.set(false);
+    this.set({ engine, model: DEFAULT_MODEL });
+  }
   protected readonly shapes = Object.keys(SHAPES) as Shape[];
   protected readonly colors = COLORS;
 
@@ -102,6 +131,7 @@ export class AgentsPage {
       const id = this.id();
       untracked(() => {
         this.tried.set(false);
+        this.typing.set(false);
         this.view.set('config');
         this.form.set(
           id === 'new'
@@ -126,7 +156,7 @@ export class AgentsPage {
     this.tried.set(true);
     const f = this.form()!;
     if (!f.name.trim()) return;
-    const id = await this.wb.saveAgent(f);
+    const id = await this.wb.saveAgent({ ...f, model: f.model.trim() || DEFAULT_MODEL });
     if (!id) return;
     this.ui.toast(this.t.saved(f.name));
     if (this.isNew()) this.router.navigate(['/agents', id]);

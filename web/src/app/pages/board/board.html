@@ -110,13 +110,13 @@
                   ? 'review border-you-line bg-linear-to-b from-[#2c1f14] to-[#20170f]'
                   : 'border-line bg-col'
               }}"
-              [attr.aria-label]="z.stage[c.stage]"
+              [attr.aria-label]="c.name"
             >
               <h2
                 class="flex flex-none items-center px-3.5 pt-3 pb-2 font-semibold"
                 [class.text-you]="c.stage === 'review'"
               >
-                {{ z.stage[c.stage] }}
+                {{ c.name }}
                 <span
                   class="ml-auto font-normal tabular-nums {{
                     c.stage === 'review' ? 'text-you' : 'text-faint'
@@ -178,7 +178,15 @@
                           <span class="ml-auto flex-none text-faint">{{ k.id }}</span>
                         </span>
                         <span class="mt-2 flex min-h-5 items-center gap-2 text-xs text-dim">
-                          @if (c.stage === 'done') {
+                          @if (answered(k)) {
+                            <span
+                              class="flex items-center gap-1"
+                              [class.text-you]="k.state === 'waiting'"
+                            >
+                              <q-icon name="chat" size="0.9rem" />
+                              {{ k.state === 'waiting' ? z.answer.wait : z.answer.name }}
+                            </span>
+                          } @else if (c.stage === 'done') {
                             <span class="flex items-center gap-1 text-ok">
                               <q-icon name="check" size="0.9rem" />
                               {{ k.merged && !k.deliveredAt ? z.standing.merged : t.delivered }}

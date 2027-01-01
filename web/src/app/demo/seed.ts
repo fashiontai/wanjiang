@@ -35,6 +35,7 @@ const engines: Engine[] = [
     command: 'codex app-server',
     status: 'ready',
     detail: '',
+    models: [],
   },
   {
     id: 'claude',
@@ -44,6 +45,7 @@ const engines: Engine[] = [
     command: 'claude',
     status: 'ready',
     detail: '',
+    models: [],
   },
   {
     id: 'agy',
@@ -53,6 +55,7 @@ const engines: Engine[] = [
     command: 'agy acp',
     status: 'signed-out',
     detail: '',
+    models: [],
   },
 ];
 

@@ -10,9 +10,15 @@ export interface PlanProblem {
   level: 'error' | 'warn';
 }
 
-/** 能接开发任务的成员 */
+/** 能接开发任务的成员。只读的成员改不了代码 */
 export const builders = (agents: Agent[], groupId: string) =>
-  agents.filter((a) => a.groupId === groupId && a.role !== 'lead' && a.role !== 'reviewer');
+  agents.filter(
+    (a) =>
+      a.groupId === groupId &&
+      a.role !== 'lead' &&
+      a.role !== 'reviewer' &&
+      a.permission !== 'read',
+  );
 
 /** 方案能不能开工。界面修改时和服务端确认时用同一套规则 */
 export function planProblems(

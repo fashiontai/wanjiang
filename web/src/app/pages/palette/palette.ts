@@ -1,6 +1,7 @@
 import { DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { answered } from '../../../../../shared/answer';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
 import { Icon, IconName } from '../../ui/icon/icon';
@@ -59,7 +60,7 @@ export class Palette {
       ...s.tasks.map((x): Hit => ({
         icon: 'target',
         text: `${x.id} ${x.title}`,
-        kind: zh.stage[x.stage],
+        kind: answered(x) ? zh.answer.name : zh.stage[x.stage],
         go: to('/tasks', x.id),
       })),
       ...s.agents.map((a): Hit => ({

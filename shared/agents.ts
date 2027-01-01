@@ -1,4 +1,4 @@
-import type { Agent, EngineId, Role, Shape } from './model.ts';
+import type { Agent, Role, Shape } from './model.ts';
 
 export const COLORS = [
   '#4b8dff',
@@ -13,7 +13,8 @@ export const COLORS = [
   '#b48a6c',
 ];
 
-const MODELS: Record<EngineId, string> = { codex: '引擎默认', claude: '引擎默认', agy: '引擎默认' };
+/** 不指定模型，用使用者在引擎里设置的那个 */
+export const DEFAULT_MODEL = '引擎默认';
 const MOTTO: Record<Role, string> = {
   lead: '派活，不写代码',
   explorer: '先读懂再动手',
@@ -40,7 +41,7 @@ export function makeAgent(p: Partial<Agent> & { id: string; name: string; role: 
     motto: MOTTO[p.role],
     groupId: null,
     engine,
-    model: MODELS[engine],
+    model: DEFAULT_MODEL,
     shape,
     color: COLORS[color],
     instructions: `${p.name ? `你负责「${p.name}」的工作。` : ''}先复述目标，再动手；只改任务范围内的文件。`,

@@ -1,20 +1,22 @@
-<q-sheet [heading]="t.title">
+<q-sheet [heading]="i?.name ?? t.title">
   @if (!projects().length) {
     <p class="text-sm leading-relaxed text-dim">{{ t.noProject }}</p>
   } @else {
     <form id="direct-task" class="grid gap-4" (submit)="submit($event)">
+      @if (full()) {
+        <div>
+          <h3 class="label">{{ t.mode }}</h3>
+          <q-radios
+            class="grid-cols-2"
+            [label]="t.mode"
+            [options]="modes"
+            [value]="mode()"
+            (valueChange)="mode.set($event)"
+          />
+        </div>
+      }
       <div>
-        <h3 class="label">{{ t.mode }}</h3>
-        <q-radios
-          class="grid-cols-2"
-          [label]="t.mode"
-          [options]="modes"
-          [value]="mode()"
-          (valueChange)="mode.set($event)"
-        />
-      </div>
-      <div>
-        <label class="label" for="d-title">{{ t.goal }}</label>
+        <label class="label" for="d-title">{{ i?.goal ?? t.goal }}</label>
         <input
           #ti
           id="d-title"
@@ -22,21 +24,39 @@
           cdkFocusInitial
           [value]="title()"
           (input)="title.set(ti.value)"
-          [placeholder]="t.goalPlaceholder"
+          [placeholder]="i?.example ?? t.goalPlaceholder"
         />
       </div>
       <div>
-        <label class="label" for="d-more">{{ t.more }}</label>
+        <label class="label" for="d-more">{{ i?.more ?? t.more }}</label>
         <textarea
           #de
           id="d-more"
           class="field min-h-24 leading-relaxed"
           [value]="description()"
           (input)="description.set(de.value)"
-          [placeholder]="t.morePlaceholder"
+          [placeholder]="i?.moreExample ?? t.morePlaceholder"
         ></textarea>
       </div>
-      @if (mode() === 'lead') {
+      @if (!full()) {
+        @if (projects().length > 1) {
+          <div>
+            <label class="label" for="d-project-short">{{ t.project }}</label>
+            <q-select
+              inputId="d-project-short"
+              [options]="projects()"
+              [value]="projectId()"
+              (valueChange)="projectId.set($event)"
+            />
+          </div>
+        }
+        <p class="flex items-center gap-3 text-sm text-dim">
+          <span class="min-w-0 break-words">{{ chosen() }}</span>
+          <button type="button" class="btn btn-ghost ml-auto flex-none" (click)="full.set(true)">
+            {{ z.intent.settings }}
+          </button>
+        </p>
+      } @else if (mode() === 'lead') {
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="label" for="d-group">{{ t.group }}</label>
@@ -58,39 +78,41 @@
           </div>
         </div>
       } @else {
-        <div>
-          <h3 class="label">{{ t.acceptance }}</h3>
-          <q-list-editor [label]="t.acceptance" [(items)]="acceptance" />
-        </div>
-        <div>
-          <label class="label" for="d-verify">{{ t.verify }}</label>
-          <input
-            #ve
-            id="d-verify"
-            class="field font-mono"
-            [value]="verify()"
-            (input)="verify.set(ve.value)"
-            [placeholder]="v.placeholder"
-            aria-describedby="d-verify-note"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <p id="d-verify-note" class="mt-1.5 text-xs text-dim">{{ t.verifyNote }}</p>
-        </div>
-        <div>
-          <label class="label" for="d-reviewer">{{ t.reviewer }}</label>
-          @if (reviewers().length > 1) {
-            <q-select
-              inputId="d-reviewer"
-              [options]="reviewers()"
-              [value]="reviewerId()"
-              (valueChange)="reviewerId.set($event)"
+        @if (!reads()) {
+          <div>
+            <h3 class="label">{{ t.acceptance }}</h3>
+            <q-list-editor [label]="t.acceptance" [(items)]="acceptance" />
+          </div>
+          <div>
+            <label class="label" for="d-verify">{{ t.verify }}</label>
+            <input
+              #ve
+              id="d-verify"
+              class="field font-mono"
+              [value]="verify()"
+              (input)="verify.set(ve.value)"
+              [placeholder]="v.placeholder"
+              aria-describedby="d-verify-note"
+              autocomplete="off"
+              spellcheck="false"
             />
-            <p class="mt-1.5 text-xs text-dim">{{ t.reviewerNote }}</p>
-          } @else {
-            <p class="text-sm text-dim">{{ r.noReviewer }}</p>
-          }
-        </div>
+            <p id="d-verify-note" class="mt-1.5 text-xs text-dim">{{ t.verifyNote }}</p>
+          </div>
+          <div>
+            <label class="label" for="d-reviewer">{{ t.reviewer }}</label>
+            @if (reviewers().length > 1) {
+              <q-select
+                inputId="d-reviewer"
+                [options]="reviewers()"
+                [value]="reviewerId()"
+                (valueChange)="reviewerId.set($event)"
+              />
+              <p class="mt-1.5 text-xs text-dim">{{ t.reviewerNote }}</p>
+            } @else {
+              <p class="text-sm text-dim">{{ r.noReviewer }}</p>
+            }
+          </div>
+        }
         <div class="grid grid-cols-3 gap-4">
           <div>
             <label class="label" for="d-project">{{ t.project }}</label>
@@ -131,7 +153,7 @@
     </span>
     @if (projects().length) {
       <button type="submit" form="direct-task" class="btn btn-primary" [disabled]="!ready()">
-        {{ mode() === 'lead' ? t.plan : t.start }}
+        {{ !full() && i ? i.start : mode() === 'lead' ? t.plan : t.start }}
       </button>
     } @else {
       <a routerLink="/worktrees" (click)="ref.close()" class="btn btn-primary">

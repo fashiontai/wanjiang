@@ -93,6 +93,8 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
           t.planId === e.taskId && t.merged ? { ...t, deliveredAt: e.at } : t,
         ),
       };
+    case 'task.closed':
+      return patch(() => ({ stage: 'done', state: 'finished', deliveredAt: null }));
     case 'baseline':
       return patch(() => ({ baseline: e.run }));
     case 'task.stage':
@@ -265,6 +267,7 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
     case 'usage':
       return patch(() => ({ tokens: e.tokens }));
     case 'log':
+    case 'crew.ready':
     case 'chat':
     case 'turn.input':
     case 'turn.acked':

@@ -30,6 +30,8 @@ export function describe(e: WorkEvent, wb: Workbench): { tone: Tone; text: strin
       return { tone: 'mark', text: t.created };
     case 'task.stage':
       return { tone: 'mark', text: t.stage(zh.stage[e.stage]) };
+    case 'task.closed':
+      return { tone: 'mark', text: zh.answer.closed };
     case 'task.assigned':
       return { tone: 'info', text: t.assigned(wb.agent(e.assigneeId)?.name ?? '') };
     case 'step.done':

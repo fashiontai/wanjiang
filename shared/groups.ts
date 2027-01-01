@@ -1,4 +1,4 @@
-import { COLORS, makeAgent } from './agents.ts';
+import { COLORS, DEFAULT_MODEL, makeAgent } from './agents.ts';
 import type { Agent, Group, GroupDraft, WorkState } from './model.ts';
 
 /** 把小组配置草稿变成小组和成员。没有指定主管时自动安排一位。 */
@@ -21,7 +21,13 @@ export function groupFromDraft(
   const members = draft.members.map((m) => {
     const existing = find(m.id);
     return existing
-      ? { ...existing, name: m.name, engine: m.engine }
+      ? {
+          ...existing,
+          name: m.name,
+          engine: m.engine,
+          // 模型名各家不通用
+          model: m.engine === existing.engine ? existing.model : DEFAULT_MODEL,
+        }
       : makeAgent({ ...m, id: `ag-${uid()}` });
   });
   const group: Group = {

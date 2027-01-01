@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { INTENTS } from '../../core/intents';
 import { Task } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
@@ -20,6 +21,14 @@ export class Overview {
   protected readonly wb = inject(Workbench);
   protected readonly ui = inject(Ui);
   protected readonly s = this.wb.state;
+  protected readonly live = this.wb.mode === 'live';
+  protected readonly intents = INTENTS;
+  protected readonly icons = {
+    learn: 'book',
+    fix: 'pencil',
+    feature: 'plus',
+    dig: 'search',
+  } as const;
   protected readonly leads = computed(
     () => this.s().agents.filter((a) => a.role === 'lead').length,
   );

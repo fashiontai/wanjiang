@@ -1,5 +1,6 @@
 import type {
   Capability,
+  EngineModel,
   EngineStatus,
   LogLevel,
   Permission,
@@ -11,6 +12,8 @@ export interface EngineReport {
   version: string;
   detail: string;
   capabilities: Capability[];
+  /** 读不到不影响使用，界面会改成手动填写 */
+  models?: EngineModel[];
 }
 
 export interface RunInput {

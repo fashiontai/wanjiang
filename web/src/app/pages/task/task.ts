@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { clock, duration } from '../../core/format';
+import { answered } from '../../../../../shared/answer';
 import { barrier, strayed } from '../../../../../shared/plan';
 import { STAGES, Stage, Task } from '../../core/model';
 import { orphaned, standing } from '../../core/standing';
@@ -57,7 +58,33 @@ export class TaskPage {
   private readonly router = inject(Router);
   protected readonly duration = duration;
   protected readonly clock = clock;
-  protected readonly stages = STAGES;
+  protected readonly answered = computed(() => answered(this.task()!));
+  /** 只给了回答的任务不经过验证和审批 */
+  protected readonly stages = computed((): readonly Stage[] =>
+    this.answered() ? ['planned', 'building', 'done'] : STAGES,
+  );
+  protected nameOf(s: Stage) {
+    const k = this.task()!;
+    if (s !== 'done') return zh.stage[s];
+    if (this.answered()) return zh.answer.name;
+    return k.merged && !k.deliveredAt ? zh.standing.merged : zh.stage.done;
+  }
+  /** 没有改动时，把最后一轮的回答直接放到概要里。null 表示不用显示 */
+  protected readonly reply = computed(() => {
+    const k = this.task()!;
+    if (!this.live || this.planning() || k.commit) return null;
+    if (!this.answered() && !(k.stage === 'review' && k.state === 'waiting')) return null;
+    // 只取最近一轮的，上一轮的回答不能当成这一轮的
+    let said = '';
+    for (const e of this.wb.eventsOf(k.id)) {
+      if (e.type === 'turn.input') said = '';
+      if (e.type === 'chat' && e.from === 'agent') said = e.text;
+    }
+    return said || zh.answer.none;
+  });
+  protected acknowledge() {
+    this.injector.get(LiveWorkbench).acknowledge(this.id());
+  }
   protected readonly live = this.wb.mode === 'live';
   protected readonly planning = computed(() => this.task()?.kind === 'plan');
   /** 方案已经确认，这里显示整体进度 */
@@ -102,6 +129,7 @@ export class TaskPage {
   /** 看板上的状态说不清方案里的任务，换成更具体的说法 */
   protected readonly label = computed(() => {
     const k = this.task()!;
+    if (this.answered()) return zh.answer.name;
     if (this.whole() && k.stage === 'building' && k.state === 'queued') return this.progress();
     if (this.into() && !['running', 'pausing', 'resuming', 'cancelling'].includes(k.state))
       return this.standing(k).text;
@@ -114,6 +142,7 @@ export class TaskPage {
     const k = this.task()!;
     return (
       !!k.manual &&
+      !!k.commit &&
       k.stage === 'review' &&
       k.state === 'waiting' &&
       !k.evidence.some((e) => e.kind === 'human' && e.commit === k.commit)
@@ -137,7 +166,9 @@ export class TaskPage {
   protected readonly tree = computed(() =>
     this.wb.state().worktrees.find((w) => w.taskId === this.id()),
   );
-  protected readonly at = computed(() => STAGES.indexOf(this.task()!.stage));
+  protected readonly at = computed(() =>
+    this.stages().indexOf(this.answered() ? 'done' : this.task()!.stage),
+  );
   protected readonly now = computed(() => this.task()!.steps.findIndex((s) => !s.done));
   protected readonly approval = computed(() =>
     this.wb.pending().find((a) => a.taskId === this.id()),
@@ -150,6 +181,7 @@ export class TaskPage {
   );
   protected readonly canCancel = computed(
     () =>
+      !this.answered() &&
       !['finished', 'cancelled', 'cancelling', 'pausing', 'resuming'].includes(this.task()!.state),
   );
 

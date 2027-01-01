@@ -70,6 +70,21 @@ export async function inspectRepo(path: string) {
   return { dir, branch, dirty };
 }
 
+/**
+ * 找一个没被占用的分支名。清过数据或换了数据目录后编号会从头来，
+ * 仓库里可能还留着以前的同名分支，那里有成果，不能覆盖。
+ */
+export async function freeBranch(repo: string, name: string): Promise<string> {
+  const taken = new Set(
+    (await git(repo, ['for-each-ref', '--format=%(refname:short)', `refs/heads/${name}*`])).split(
+      '\n',
+    ),
+  );
+  let branch = name;
+  for (let n = 2; taken.has(branch); n++) branch = `${name}-${n}`;
+  return branch;
+}
+
 export async function addWorktree(tree: Tree, branch: string, at = 'HEAD'): Promise<string> {
   const base = (await git(tree.repo, ['rev-parse', at])).trim();
   await git(tree.repo, ['worktree', 'add', '-b', branch, tree.dir, base]);

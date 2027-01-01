@@ -10,6 +10,7 @@ import {
   untracked,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { answered } from '../../../../../shared/answer';
 import { Worktree } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
@@ -47,10 +48,11 @@ export class WorktreesPage {
         return {
           w,
           task,
-          merged: task?.stage === 'done',
+          merged: task?.stage === 'done' && !answered(task),
           // 到了「编写实现」就当作有改动，宁可多提醒一次
           touched:
             !!task &&
+            !answered(task) &&
             (task.changes.length > 0 ||
               task.stage !== 'building' ||
               task.steps.filter((s) => s.done).length >= 2),
