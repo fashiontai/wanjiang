@@ -9,7 +9,7 @@ import { createApp } from './http.ts';
 import { EventStore } from './store.ts';
 import { Workshop } from './workshop.ts';
 
-const port = Number(process.env['QUNJIANG_PORT'] ?? 4310);
+const port = Number(process.env['WANJIANG_PORT'] ?? 4310);
 
 async function main() {
   const home = openHome();
@@ -20,12 +20,12 @@ async function main() {
   const app = createApp(workshop, { token: home.token, port, web });
 
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port }, () => {
-    console.log(`群匠已启动。数据目录：${home.dir}`);
+    console.log(`万匠已启动。数据目录：${home.dir}`);
     console.log(`打开：http://127.0.0.1:${port}/auth?token=${home.token}`);
   });
   server.on('error', async (e: NodeJS.ErrnoException) => {
     console.error(
-      e.code === 'EADDRINUSE' ? `端口 ${port} 被占用，可以用 QUNJIANG_PORT 换一个` : e.message,
+      e.code === 'EADDRINUSE' ? `端口 ${port} 被占用，可以用 WANJIANG_PORT 换一个` : e.message,
     );
     await store.close();
     home.release();

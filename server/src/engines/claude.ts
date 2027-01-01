@@ -46,7 +46,7 @@ const LOCKED = [
   'plugins',
 ].map((p) => join(STATE, p));
 
-/** 只给做任务用得到的工具。派子 Agent、定时任务、切换工作树这些由群匠负责 */
+/** 只给做任务用得到的工具。派子 Agent、定时任务、切换工作树这些由万匠负责 */
 const TOOLS = [
   'Bash',
   'Read',
@@ -73,7 +73,7 @@ const BY_PLATFORM =
 const ASK_FIRST =
   /(^|[\s;&|(`])(security|curl|wget|ssh|scp|sftp|rsync|nc|ncat|telnet|ftp|docker|podman|kubectl|brew|sudo|gh|glab|git\s+(fetch|pull|clone|remote|submodule)|(npm|pnpm|yarn|bun)\s+(i|ci|install|add|publish|dlx|create)|npx|pnpx|bunx|pip3?\s+install|uvx|cargo\s+(install|publish)|go\s+(get|install))\b/;
 
-/** 群匠自己可能是从 Claude Code 里启动的，那个会话的变量会让它以为自己是子会话 */
+/** 万匠自己可能是从 Claude Code 里启动的，那个会话的变量会让它以为自己是子会话 */
 const inherited = () =>
   process.env['CLAUDECODE']
     ? Object.fromEntries(
@@ -173,7 +173,7 @@ export async function readModels([bin, ...args]: string[]): Promise<EngineModel[
     })(),
     options: {
       cwd: tmpdir(),
-      env: { ...inherited(), CLAUDE_AGENT_SDK_CLIENT_APP: 'qunjiang' },
+      env: { ...inherited(), CLAUDE_AGENT_SDK_CLIENT_APP: 'wanjiang' },
       settingSources: [],
       persistSession: false,
       pathToClaudeCodeExecutable: bin,
@@ -247,7 +247,7 @@ function begin(command: string[], isolated: boolean, input: RunInput, hooks: Run
       projectConfigRoot: input.repo,
       ...(input.sessionId ? { resume: input.sessionId } : {}),
       ...(input.model ? { model: input.model } : {}),
-      env: { ...inherited(), ...input.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'qunjiang' },
+      env: { ...inherited(), ...input.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'wanjiang' },
       systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },
       tools: TOOLS,
       permissionMode: input.permission === 'write' ? 'acceptEdits' : 'default',
@@ -256,7 +256,7 @@ function begin(command: string[], isolated: boolean, input: RunInput, hooks: Run
         allowManagedPermissionRulesOnly: true,
         permissions: { disableBypassPermissionsMode: 'disable', disableAutoMode: 'disable' },
       },
-      // 已经在群匠的沙箱里，不能再套一层
+      // 已经在万匠的沙箱里，不能再套一层
       ...(isolated ? { settings: { sandbox: { enabled: false } } } : {}),
       settingsDelivery: 'initialize',
       hooks: {
@@ -462,7 +462,7 @@ function real(path: string): string {
   }
 }
 
-/** 把 SDK 的消息转成群匠的日志、对话和步骤 */
+/** 把 SDK 的消息转成万匠的日志、对话和步骤 */
 export class Translator {
   /** 最近一轮的结果 */
   last: RunResult = { status: 'completed', error: '' };

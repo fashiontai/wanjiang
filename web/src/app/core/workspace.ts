@@ -1,5 +1,5 @@
 export type WorkspaceMode = 'demo' | 'live';
-const KEY = 'qunjiang.workspace';
+const KEY = 'wanjiang.workspace';
 
 /** 演示和真实是两个独立工作区，数据互不相通。默认打开真实工作区。 */
 export const currentWorkspace = (): WorkspaceMode =>

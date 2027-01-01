@@ -29,7 +29,7 @@ export interface RunInput {
   permission: Permission;
   instructions: string;
   env: Record<string, string>;
-  /** 群匠的数据目录，引擎不应该读到里面的令牌和数据库 */
+  /** 万匠的数据目录，引擎不应该读到里面的令牌和数据库 */
   home: string;
   /** 启动过程中要停下时触发 */
   signal: AbortSignal;

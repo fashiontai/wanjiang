@@ -5,7 +5,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { killTree } from './procs.ts';
 
 /** 出现在进程命令行里，服务被强制结束后靠它认出残留的命令 */
-export const SCRIPT_MARK = 'qunjiang-script';
+export const SCRIPT_MARK = 'wanjiang-script';
 const KEEP = 64 * 1024;
 const TELL_MS = 2000;
 
@@ -40,7 +40,7 @@ export interface ScriptResult {
  */
 export async function runScript(input: ScriptInput): Promise<ScriptResult> {
   if (input.signal.aborted) return { code: null, problem: '已停止', output: '' };
-  // 群匠自己由 pnpm 启动时会带上 npm_ 开头的变量，传下去会让包管理器认错目录
+  // 万匠自己由 pnpm 启动时会带上 npm_ 开头的变量，传下去会让包管理器认错目录
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       ([k]) => !/^(GIT_|npm_|INIT_CWD$)/i.test(k) && !input.hide?.test(k),
@@ -117,7 +117,7 @@ export function failure({ code, problem }: ScriptResult): string | null {
   if (code === 0) return null;
   const hint =
     code === 127
-      ? '，找不到要运行的程序。请确认启动群匠的终端里能运行它'
+      ? '，找不到要运行的程序。请确认启动万匠的终端里能运行它'
       : code === 126
         ? '，没有执行权限'
         : '';

@@ -101,7 +101,7 @@ export class DemoWorkbench extends Workbench {
             id: `wt-${t.id}`,
             taskId: t.id,
             projectId: t.projectId,
-            branch: `qunjiang/${t.id.toLowerCase()}`,
+            branch: `wanjiang/${t.id.toLowerCase()}`,
             base: uid(),
             origin: '',
             port: Math.max(4309, ...this.state().worktrees.map((w) => w.port)) + 1,

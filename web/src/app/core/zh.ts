@@ -2,14 +2,14 @@ import type { EvidenceKind } from './model';
 /** 界面文案集中在这里，补充其他语言时提供同结构的对象即可。 */
 export const zh = {
   brand: {
-    name: '群匠',
+    name: '万匠',
     workspace: '演示工作区',
     liveWorkspace: '真实工作区',
     switch: '切换工作区',
     demo: '演示数据',
     live: '真实执行',
     liveNote: '任务由你本机的引擎在独立工作树里执行，不会直接改你的主仓库。',
-    title: (page: string) => `${page} · 群匠`,
+    title: (page: string) => `${page} · 万匠`,
     demoNote: '任务、日志、对话和数字都是示例，没有调用任何真实引擎，刷新后会重置。',
     working: '个任务在运行',
     needYou: '项需要你',
@@ -480,7 +480,7 @@ export const zh = {
     projectSaved: '已保存，之后开工的任务按新的设置来',
     treeNote: '每个任务一个独立工作树。清理只删除目录，分支和改动都会保留。',
     removeText: (b: string) => `会删除工作树目录。没提交的改动会先提交到分支 ${b}，之后仍能找回。`,
-    enginesNote: '状态来自本机检测。群匠直接使用你已登录的引擎，不读取登录凭证。',
+    enginesNote: '状态来自本机检测。万匠直接使用你已登录的引擎，不读取登录凭证。',
     recheck: '重新检测',
     useAnyway: '仍要使用这个版本',
     limitNote: '每个 Agent 同一时间只做一个任务。',
@@ -490,7 +490,7 @@ export const zh = {
     claudePermission:
       '用 Claude Code 时，改文件只限自己的工作树。你在 Claude Code 里设过的放行规则在这里不生效，需要批准的操作都会先问你。',
     agyPermission:
-      '用 agy 时，命令在群匠的沙箱里执行：只能写自己的工作树，但可以联网。常见的联网命令会先问你；想逐条确认，请选「每次改动都先问我」。',
+      '用 agy 时，命令在万匠的沙箱里执行：只能写自己的工作树，但可以联网。常见的联网命令会先问你；想逐条确认，请选「每次改动都先问我」。',
     groupReady: '按常用配置预填，可以逐项修改',
     trend: '来自实际交付',
   },

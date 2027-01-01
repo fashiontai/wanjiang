@@ -134,7 +134,7 @@ export async function resetWorktree(
   ignoredToo = false,
 ): Promise<void> {
   const head = await commitAll(tree, base, '重来之前的备份');
-  if (head) await inTree(tree, ['update-ref', `refs/qunjiang/backup/${backup}`, head]);
+  if (head) await inTree(tree, ['update-ref', `refs/wanjiang/backup/${backup}`, head]);
   await inTree(tree, ['reset', '-q', '--hard', base]);
   await inTree(tree, ['clean', ignoredToo ? '-ffdxq' : '-fdq']);
 }

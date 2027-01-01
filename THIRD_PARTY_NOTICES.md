@@ -1,8 +1,8 @@
 # 第三方声明
 
-群匠自己的代码使用 [Apache-2.0](LICENSE) 许可证。下面这些第三方组件各有各的许可证，不受群匠的许可证影响。
+万匠自己的代码使用 [Apache-2.0](LICENSE) 许可证。下面这些第三方组件各有各的许可证，不受万匠的许可证影响。
 
-这个仓库只包含群匠的源码，不包含第三方组件的代码。组件在安装时从 npm 下载，许可证原文在各自的包里。
+这个仓库只包含万匠的源码，不包含第三方组件的代码。组件在安装时从 npm 下载，许可证原文在各自的包里。
 
 ## 直接依赖
 
@@ -30,13 +30,13 @@ pnpm -C web licenses list --prod
 
 ## Claude Agent SDK
 
-`@anthropic-ai/claude-agent-sdk` 归 Anthropic PBC 所有，保留所有权利，使用时要遵守 [Anthropic 的法律条款](https://code.claude.com/docs/en/legal-and-compliance)。群匠的 Apache-2.0 许可证不包含对它的任何授权。
+`@anthropic-ai/claude-agent-sdk` 归 Anthropic PBC 所有，保留所有权利，使用时要遵守 [Anthropic 的法律条款](https://code.claude.com/docs/en/legal-and-compliance)。万匠的 Apache-2.0 许可证不包含对它的任何授权。
 
 ## 引擎
 
-Codex CLI、agy 和 Claude Code 由你自己安装和登录，群匠不附带也不分发它们。通过群匠使用时，仍然要遵守各家的服务条款，并消耗你自己的额度。
+Codex CLI、agy 和 Claude Code 由你自己安装和登录，万匠不附带也不分发它们。通过万匠使用时，仍然要遵守各家的服务条款，并消耗你自己的额度。
 
-Codex 是 OpenAI 的产品，agy 是 Google 的产品，Claude 和 Claude Code 是 Anthropic 的产品，相关名称和商标归各自所有者。群匠是独立项目，和这些公司没有从属、合作或背书关系。
+Codex 是 OpenAI 的产品，agy 是 Google 的产品，Claude 和 Claude Code 是 Anthropic 的产品，相关名称和商标归各自所有者。万匠是独立项目，和这些公司没有从属、合作或背书关系。
 
 ## 参考
 

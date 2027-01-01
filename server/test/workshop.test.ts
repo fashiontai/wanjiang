@@ -153,9 +153,9 @@ test('只回答问题、没有改动：看过后结束，不算交付；也可�
 
 test('仓库里留着以前的同名分支：换个名字接着做，旧分支不动', async () => {
   const { w, repo, runs, create, task } = await setup();
-  await git(repo, ['branch', 'qunjiang/n-1']);
-  await git(repo, ['branch', 'qunjiang/n-1-2']);
-  const old = await git(repo, ['rev-parse', 'qunjiang/n-1']);
+  await git(repo, ['branch', 'wanjiang/n-1']);
+  await git(repo, ['branch', 'wanjiang/n-1-2']);
+  const old = await git(repo, ['rev-parse', 'wanjiang/n-1']);
   const id = create();
   const run = await until(() => runs[0]);
   run.hooks.started();
@@ -163,8 +163,8 @@ test('仓库里留着以前的同名分支：换个名字接着做，旧分支�
   writeFileSync(join(run.input.cwd, 'a.txt'), '改好了\n');
   run.end();
   await until(() => task(id).stage === 'review');
-  assert.equal(w.state.worktrees[0].branch, 'qunjiang/n-1-3');
-  assert.equal(await git(repo, ['rev-parse', 'qunjiang/n-1']), old);
+  assert.equal(w.state.worktrees[0].branch, 'wanjiang/n-1-3');
+  assert.equal(await git(repo, ['rev-parse', 'wanjiang/n-1']), old);
   await w.shutdown();
 });
 
@@ -426,11 +426,11 @@ test('初始化中途服务被强制结束：重启时清掉残留命令，恢�
   const id = create();
   await until(() => runs[0]);
   await w.shutdown();
-  const orphan = spawn('/bin/sh', ['-c', 'eval "$1"; exit $?', 'qunjiang-script', 'sleep 73'], {
+  const orphan = spawn('/bin/sh', ['-c', 'eval "$1"; exit $?', 'wanjiang-script', 'sleep 73'], {
     detached: true,
     stdio: 'ignore',
   });
-  writeFileSync(join(home, 'pids', String(orphan.pid)), 'qunjiang-script');
+  writeFileSync(join(home, 'pids', String(orphan.pid)), 'wanjiang-script');
   const again = await open();
   assert.equal(
     (await listProcs()).some((p) => /^(sleep 73$|\/bin\/sh -c eval .*sleep 73)/.test(p.command)),
@@ -860,7 +860,7 @@ test('拆解：主管只读代码，确认前不建任务，确认后按依赖�
   assert.equal(task(id).stage, 'building');
   assert.deepEqual(
     w.state.worktrees.filter((x) => x.taskId === id).map((x) => x.branch),
-    ['qunjiang/plan-1'],
+    ['wanjiang/plan-1'],
   );
   await assert.rejects(w.confirmPlan(a.id, edited), /失效/);
 
@@ -998,7 +998,7 @@ test('并行：互不冲突的同时做，带着前面的代码接着做，整�
   assert.ok(task(ids[0]).deliveredAt);
   assert.equal(task(id).stage, 'done');
   // 成果在集成分支，使用者的分支和文件没动
-  assert.equal(await t.show('qunjiang/plan-1', 'src/C'), 'src/C\n');
+  assert.equal(await t.show('wanjiang/plan-1', 'src/C'), 'src/C\n');
   assert.equal(await git(repo, ['rev-parse', 'HEAD']), before);
   assert.equal(await git(repo, ['status', '--porcelain']), '');
   await w.shutdown();
@@ -1028,7 +1028,7 @@ test('冲突：退回给开发者，标记没清干净再退一次，解决后�
   // 开发者写了新代码，要重新评审
   await answer(await until(() => reviews(ids[1])[1]), []);
   await until(() => task(ids[1]).merged);
-  assert.equal(await show('qunjiang/plan-1', 'a.txt'), '一\n甲和乙\n');
+  assert.equal(await show('wanjiang/plan-1', 'a.txt'), '一\n甲和乙\n');
   assert.deepEqual(
     task(ids[1]).changes.map((x) => x.path),
     ['a.txt'],
@@ -1091,7 +1091,7 @@ test('取消前面的任务后，由使用者决定后面的要不要做；驳�
   assert.notEqual(again.commit, ask.commit);
   await w.cancel(id);
   assert.equal(task(id).state, 'cancelled');
-  assert.equal(await t.show('qunjiang/plan-1', 'src/B'), '好听\n');
+  assert.equal(await t.show('wanjiang/plan-1', 'src/B'), '好听\n');
   await w.shutdown();
 });
 
@@ -1133,8 +1133,8 @@ test('并入中途服务停止：恢复后不会重复并入', async () => {
   // 合并已经落到分支上，但事件还没记下来就断了
   const back = await open();
   const tree = back.state.worktrees.find((x) => x.taskId === id)!.path;
-  await git(tree, ['merge', '-q', '--no-ff', '-m', '并入', 'qunjiang/n-2']);
-  const count = () => git(repo, ['rev-list', '--count', 'qunjiang/plan-1']);
+  await git(tree, ['merge', '-q', '--no-ff', '-m', '并入', 'wanjiang/n-2']);
+  const count = () => git(repo, ['rev-list', '--count', 'wanjiang/plan-1']);
   const before = await count();
   assert.equal(task(ids[0], back).state, 'interrupted');
   assert.equal(task(id, back).state, 'queued');

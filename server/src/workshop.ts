@@ -525,7 +525,7 @@ export class Workshop {
     const { dirty } = await inspectRepo(project.path);
     await this.dropPlanTree(plan);
     const n = plan.id.slice(2);
-    const branch = await freeBranch(project.path, `qunjiang/plan-${n}`);
+    const branch = await freeBranch(project.path, `wanjiang/plan-${n}`);
     const path = join(this.home, 'worktrees', project.id, `${plan.id.toLowerCase()}-all`);
     const base = await addWorktree({ repo: project.path, dir: path }, branch);
     if (dirty) {
@@ -2010,7 +2010,7 @@ export class Workshop {
     if (old) throw new UserError('工作树目录不见了，可能被手动删除。请取消这个任务后重新下达');
     const project = this.state.projects.find((p) => p.id === t.projectId)!;
     const path = join(this.home, 'worktrees', project.id, id.toLowerCase());
-    const branch = await freeBranch(project.path, `qunjiang/${id.toLowerCase()}`);
+    const branch = await freeBranch(project.path, `wanjiang/${id.toLowerCase()}`);
     const where = { repo: project.path, dir: path };
     const plan = this.planOf(t);
     const all = plan && this.worktree(plan.id);

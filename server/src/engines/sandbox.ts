@@ -26,7 +26,7 @@ export interface Fence {
   /** 任务的工作树，只有这里能写；只读角色连这里也不能写 */
   cwd: string;
   writable: boolean;
-  /** 群匠的数据目录。里面有访问令牌，读到它就能替使用者批准审批 */
+  /** 万匠的数据目录。里面有访问令牌，读到它就能替使用者批准审批 */
   home: string;
   /** 引擎自己要写的目录 */
   state: string[];
@@ -105,7 +105,7 @@ export function fence(command: string[], f: Fence): string[] {
 }
 
 /**
- * 本机正在监听的端口。断网的命令如果能连上它们，就能经使用者的本地代理出网，或连到群匠自己。
+ * 本机正在监听的端口。断网的命令如果能连上它们，就能经使用者的本地代理出网，或连到万匠自己。
  * 命令运行之后才启动的服务不在里面。
  */
 export async function busyPorts(): Promise<number[]> {

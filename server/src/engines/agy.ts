@@ -144,7 +144,7 @@ async function begin(
   rpc.onRequest = async (method, p) => {
     if (method !== 'session/request_permission') {
       hooks.log('warn', `引擎发来暂不支持的请求：${method}，已拒绝`);
-      throw new RpcError('群匠暂不支持这个请求');
+      throw new RpcError('万匠暂不支持这个请求');
     }
     const call = p.toolCall ?? {};
     const command: string = call.rawInput?.CommandLine ?? '';
@@ -169,7 +169,7 @@ async function begin(
   await rpc.call('initialize', {
     protocolVersion: 1,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-    clientInfo: { name: 'qunjiang', title: '群匠', version: '0.0.0' },
+    clientInfo: { name: 'wanjiang', title: '万匠', version: '0.0.0' },
   });
   const where = { cwd: input.cwd, mcpServers: [] };
   if (input.sessionId) {
@@ -262,7 +262,7 @@ function outcome(reason: string): RunResult {
   }
 }
 
-/** 把 ACP 的流式消息转成群匠的日志、对话和步骤 */
+/** 把 ACP 的流式消息转成万匠的日志、对话和步骤 */
 export class Translator {
   private readonly cwd: string;
   private readonly hooks: RunHooks;
@@ -385,7 +385,7 @@ async function cautions(): Promise<string> {
   const notes: string[] = [];
   const settings = await readFile(SETTINGS, 'utf8').then(JSON.parse, () => ({}));
   const allow = settings.permissions?.allow?.length ?? 0;
-  if (allow) notes.push(`你在 agy 里放行过 ${allow} 条规则，命中的操作不会再经过群匠审批`);
+  if (allow) notes.push(`你在 agy 里放行过 ${allow} 条规则，命中的操作不会再经过万匠审批`);
   if (!hasSandbox()) notes.push('当前系统没有可用的沙箱，每条命令都会先问你');
   return notes.join('。');
 }

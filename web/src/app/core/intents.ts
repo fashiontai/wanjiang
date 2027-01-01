@@ -1,4 +1,4 @@
-/** 首页的四个入口：说清想做什么，该交给谁由群匠选 */
+/** 首页的四个入口：说清想做什么，该交给谁由万匠选 */
 export const INTENTS = ['learn', 'fix', 'feature', 'dig'] as const;
 export type Intent = (typeof INTENTS)[number];
 

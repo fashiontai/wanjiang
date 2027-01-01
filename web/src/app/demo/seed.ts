@@ -704,7 +704,7 @@ export function createSeed(now: number): WorkState {
       id: `wt-${t.id}`,
       taskId: t.id,
       projectId: t.projectId,
-      branch: `qunjiang/${t.id.toLowerCase()}`,
+      branch: `wanjiang/${t.id.toLowerCase()}`,
       base: hash(`N-${900 + i}`),
       origin: '',
       port: 4310 + i,

@@ -17,7 +17,7 @@ import { messageOf, UserError } from './errors.ts';
 import type { NewPlan, NewTask, ProjectPatch, Workshop } from './workshop.ts';
 
 const SNAPSHOT_EVENTS = 5000;
-const COOKIE = 'qunjiang';
+const COOKIE = 'wanjiang';
 /** 心跳间隔。界面超过两次没收到就判定断线，不依赖连接自己报错 */
 const BEAT_MS = 5000;
 

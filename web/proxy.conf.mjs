@@ -1,10 +1,12 @@
 // 开发时把接口转给本机服务，并带上访问令牌。令牌只在这里读取，不进浏览器。
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const home = process.env.QUNJIANG_HOME ?? join(homedir(), '.qunjiang');
-const port = process.env.QUNJIANG_PORT ?? 4310;
+// 和服务端 home.ts 的规则一致：改名前的数据目录还在就接着用
+const [now, old] = ['.wanjiang', '.qunjiang'].map((d) => join(homedir(), d));
+const home = process.env.WANJIANG_HOME ?? (!existsSync(now) && existsSync(old) ? old : now);
+const port = process.env.WANJIANG_PORT ?? 4310;
 
 export default {
   '/api': {

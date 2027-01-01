@@ -51,7 +51,7 @@ async function connect(
 ) {
   const rpc = new Rpc(splitCommand(command), options);
   await rpc.call('initialize', {
-    clientInfo: { name: 'qunjiang', title: '群匠', version: '0.0.0' },
+    clientInfo: { name: 'wanjiang', title: '万匠', version: '0.0.0' },
     capabilities: null,
   });
   rpc.notify('initialized');
@@ -188,11 +188,11 @@ async function begin(rpc: Rpc, input: RunInput, hooks: RunHooks): Promise<Engine
       return { decision: ok ? 'accept' : 'decline' };
     }
     hooks.log('warn', `引擎发来暂不支持的请求：${method}，已拒绝`);
-    throw new Error('群匠暂不支持这个请求');
+    throw new Error('万匠暂不支持这个请求');
   };
 
   await rpc.call('initialize', {
-    clientInfo: { name: 'qunjiang', title: '群匠', version: '0.0.0' },
+    clientInfo: { name: 'wanjiang', title: '万匠', version: '0.0.0' },
     capabilities: null,
   });
   rpc.notify('initialized');

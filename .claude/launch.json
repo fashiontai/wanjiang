@@ -6,7 +6,7 @@
       "runtimeExecutable": "zsh",
       "runtimeArgs": [
         "-c",
-        "[ -s \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" ] && . \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\"; [ -s /opt/homebrew/opt/nvm/nvm.sh ] && . /opt/homebrew/opt/nvm/nvm.sh; nvm use >/dev/null; export QUNJIANG_HOME=.dev-home QUNJIANG_PORT=4311; exec node server/src/main.ts"
+        "[ -s \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" ] && . \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\"; [ -s /opt/homebrew/opt/nvm/nvm.sh ] && . /opt/homebrew/opt/nvm/nvm.sh; nvm use >/dev/null; export WANJIANG_HOME=.dev-home WANJIANG_PORT=4311; exec node server/src/main.ts"
       ],
       "port": 4311
     },
@@ -15,7 +15,7 @@
       "runtimeExecutable": "zsh",
       "runtimeArgs": [
         "-c",
-        "[ -s \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" ] && . \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\"; [ -s /opt/homebrew/opt/nvm/nvm.sh ] && . /opt/homebrew/opt/nvm/nvm.sh; nvm use >/dev/null; export QUNJIANG_HOME=../.dev-home QUNJIANG_PORT=4311; cd web && NG_CLI_ANALYTICS=false exec pnpm start --port 4300"
+        "[ -s \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" ] && . \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\"; [ -s /opt/homebrew/opt/nvm/nvm.sh ] && . /opt/homebrew/opt/nvm/nvm.sh; nvm use >/dev/null; export WANJIANG_HOME=../.dev-home WANJIANG_PORT=4311; cd web && NG_CLI_ANALYTICS=false exec pnpm start --port 4300"
       ],
       "port": 4300
     }
