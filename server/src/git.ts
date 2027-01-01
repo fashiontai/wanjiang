@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile, readdir, realpath } from 'node:fs/promises';
+import { readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { FileChange } from '../../shared/model.ts';
@@ -121,6 +121,37 @@ export async function resetWorktree(
   if (head) await inTree(tree, ['update-ref', `refs/qunjiang/backup/${backup}`, head]);
   await inTree(tree, ['reset', '-q', '--hard', base]);
   await inTree(tree, ['clean', ignoredToo ? '-ffdxq' : '-fdq']);
+}
+
+/** 只用来检查的工作树：不带分支，内容随时可以丢掉 */
+export async function addCheckTree(tree: Tree, commit: string): Promise<void> {
+  await dropCheckTree(tree);
+  await git(tree.repo, ['worktree', 'add', '-q', '--detach', tree.dir, commit]);
+}
+
+export async function dropCheckTree(tree: Tree): Promise<void> {
+  const known = await realpath(tree.dir).catch(() => null);
+  if (known) {
+    await git(tree.repo, ['worktree', 'remove', '--force', known]).catch(() => {});
+    await rm(known, { recursive: true, force: true });
+  }
+  await git(tree.repo, ['worktree', 'prune']);
+}
+
+/** 切到指定提交，丢掉上次检查留下的文件。被忽略的依赖目录保留 */
+export async function checkoutAt(tree: Tree, commit: string): Promise<void> {
+  await inTree(tree, ['reset', '-q', '--hard']);
+  await inTree(tree, ['clean', '-fdq']);
+  await inTree(tree, ['checkout', '-q', '-f', '--detach', commit]);
+}
+
+const MANIFEST =
+  /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|bun\.lockb?|\.npmrc|\.yarnrc\.yml|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|libs\.versions\.toml|gradle-wrapper\.properties|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock))$/;
+
+/** 两个提交之间改过的依赖清单 */
+export async function changedManifests(repo: string, from: string, to: string): Promise<string[]> {
+  const out = await git(repo, ['diff', '--name-only', '--no-renames', from, to]);
+  return out.split('\n').filter((f) => MANIFEST.test(f));
 }
 
 /** 移除工作树目录，分支保留。没提交的改动先提交到分支上，所以总能找回来。 */

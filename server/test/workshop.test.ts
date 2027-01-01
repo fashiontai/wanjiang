@@ -84,7 +84,7 @@ async function setup() {
   };
   const w = await open();
   const { id: projectId } = await w.addProject(repo, '');
-  const create = (title = '修一个问题') =>
+  const create = (title = '修一个问题', verify = '') =>
     w.createTask({
       title,
       description: '',
@@ -92,6 +92,7 @@ async function setup() {
       scope: '',
       agentId: 'dev-1',
       projectId,
+      verify,
     }).id;
   const task = (id: string, from = w): Task => from.state.tasks.find((t) => t.id === id)!;
   return { w, open, home, root, repo, projectId, runs: engine.runs, create, task };
@@ -269,7 +270,7 @@ const logs = (w: Workshop, id: string) =>
 
 test('初始化命令：先在工作树里跑完，再启动引擎，续接时不重复运行', async () => {
   const { w, repo, projectId, runs, create, task } = await setup();
-  w.setProject(projectId, ' pwd >> ran.log && echo 装好了 ');
+  w.setProject(projectId, { setup: ' pwd >> ran.log && echo 装好了 ' });
   const id = create();
   const run = await until(() => runs[0]);
   const ran = () => readFileSync(join(run.input.cwd, 'ran.log'), 'utf8').trim().split('\n');
@@ -283,7 +284,7 @@ test('初始化命令：先在工作树里跑完，再启动引擎，续接时�
   await w.pause(id);
   await until(() => task(id).state === 'paused');
   // Agent 已经动过工作树，改了命令也不能再跑
-  w.setProject(projectId, 'echo 新命令 >> ran.log');
+  w.setProject(projectId, { setup: 'echo 新命令 >> ran.log' });
   w.resume(id);
   await until(() => runs[1]);
   assert.equal(ran().length, 1);
@@ -293,16 +294,16 @@ test('初始化命令：先在工作树里跑完，再启动引擎，续接时�
 
 test('初始化命令失败：不启动引擎，说明原因，改好后可以重试', async () => {
   const { w, projectId, runs, create, task } = await setup();
-  w.setProject(projectId, 'echo 连不上仓库 >&2; exit 3');
+  w.setProject(projectId, { setup: 'echo 连不上仓库 >&2; exit 3' });
   const id = create();
   await until(() => task(id).state === 'failed');
   assert.match(task(id).error!, /退出码 3[\s\S]*连不上仓库/);
   assert.equal(runs.length, 0);
   assert.equal(w.state.worktrees[0].setup, null);
-  w.setProject(projectId, 'no-such-tool-here');
+  w.setProject(projectId, { setup: 'no-such-tool-here' });
   w.retry(id, 'continue');
   await until(() => task(id).state === 'failed' && /退出码 127/.test(task(id).error!));
-  w.setProject(projectId, 'true');
+  w.setProject(projectId, { setup: 'true' });
   w.retry(id, 'continue');
   await until(() => runs[0]);
   await w.shutdown();
@@ -310,7 +311,7 @@ test('初始化命令失败：不启动引擎，说明原因，改好后可以�
 
 test('初始化过程中可以暂停和取消，命令不残留', async () => {
   const { w, home, projectId, runs, create, task } = await setup();
-  w.setProject(projectId, 'sleep 71 & sleep 72; true');
+  w.setProject(projectId, { setup: 'sleep 71 & sleep 72; true' });
   const left = async () =>
     (await listProcs()).filter((p) =>
       /^(sleep 7[12]$|\/bin\/sh -c eval .*sleep 7[12])/.test(p.command),
@@ -337,7 +338,7 @@ test('从起点重来：先清掉 Agent 留下的文件，包括被忽略的，�
   writeFileSync(join(repo, '.gitignore'), 'deps/\n');
   await git(repo, ['add', '-A']);
   await git(repo, ['commit', '-q', '-m', 'ignore']);
-  w.setProject(projectId, '[ ! -e deps ] && mkdir deps && echo 干净 > deps/a');
+  w.setProject(projectId, { setup: '[ ! -e deps ] && mkdir deps && echo 干净 > deps/a' });
   const id = create();
   const run = await until(() => runs[0]);
   assert.equal(
@@ -357,15 +358,15 @@ test('从起点重来：先清掉 Agent 留下的文件，包括被忽略的，�
 
 test('初始化中途服务被强制结束：重启时清掉残留命令，恢复后重新初始化', async () => {
   const { w, open, home, projectId, runs, create, task } = await setup();
-  w.setProject(projectId, 'true');
+  w.setProject(projectId, { setup: 'true' });
   const id = create();
   await until(() => runs[0]);
   await w.shutdown();
-  const orphan = spawn('/bin/sh', ['-c', 'eval "$1"; exit $?', 'qunjiang-setup', 'sleep 73'], {
+  const orphan = spawn('/bin/sh', ['-c', 'eval "$1"; exit $?', 'qunjiang-script', 'sleep 73'], {
     detached: true,
     stdio: 'ignore',
   });
-  writeFileSync(join(home, 'pids', String(orphan.pid)), 'qunjiang-setup');
+  writeFileSync(join(home, 'pids', String(orphan.pid)), 'qunjiang-script');
   const again = await open();
   assert.equal(
     (await listProcs()).some((p) => /^(sleep 73$|\/bin\/sh -c eval .*sleep 73)/.test(p.command)),
@@ -377,8 +378,8 @@ test('初始化中途服务被强制结束：重启时清掉残留命令，恢�
 
 test('初始化命令只接受一行', async () => {
   const { w, projectId } = await setup();
-  assert.throws(() => w.setProject(projectId, 'a\nb'), /一行/);
-  assert.throws(() => w.setProject('p-none', 'a'), /找不到/);
+  assert.throws(() => w.setProject(projectId, { setup: 'a\nb' }), /一行/);
+  assert.throws(() => w.setProject('p-none', { setup: 'a' }), /找不到/);
   await w.shutdown();
 });
 
@@ -392,12 +393,161 @@ test('遇到不认识的事件时跳过，状态不丢', () => {
 test('旧记录没有初始化字段：项目当作没填，工作树当作已经开工', () => {
   const at = { seq: 1, at: 0, taskId: null, agentId: null };
   const old = [
+    { type: 'task.created', task: { id: 'N-1' }, ...at },
     { type: 'project.saved', project: { id: 'p' }, ...at },
     { type: 'worktree.created', worktree: { id: 'w' }, ...at },
   ] as unknown as WorkEvent[];
   const s = replay(old);
   assert.equal(s.projects[0].setup, '');
   assert.equal(s.worktrees[0].setup, '');
+  assert.equal(s.projects[0].fenced, true);
+  assert.equal(s.tasks[0].verify, '');
+});
+
+/** 让引擎做完一轮，并在工作树里留下改动 */
+async function finish(run: Awaited<ReturnType<typeof setup>>['runs'][number], text: string) {
+  run.hooks.started();
+  run.hooks.acked();
+  writeFileSync(join(run.input.cwd, 'a.txt'), text);
+  run.end();
+}
+const test1 = (k: Task) => k.evidence.find((e) => e.kind === 'test')!;
+
+test('验证：先在原始代码上试跑，改完后由平台在另一个工作树里运行', async () => {
+  const { w, repo, runs, create, task } = await setup();
+  const id = create('改成好', 'pwd; cat a.txt; grep -q 好 a.txt');
+  const run = await until(() => runs[0]);
+  // 原本就不通过只记下来，不拦
+  assert.equal(task(id).baseline!.code, 1);
+  await finish(run, '好\n');
+  await until(() => task(id).stage === 'review');
+  const e = test1(task(id));
+  assert.ok(e.ok);
+  assert.equal(e.commit, task(id).commit);
+  assert.match(e.run!.output, /n-1-check\n好/);
+  assert.equal(readFileSync(join(repo, 'a.txt'), 'utf8'), '一\n二\n');
+  await w.shutdown();
+});
+
+test('验证没通过：如实显示，改好后旧结果作废并重新验证', async () => {
+  const { w, runs, create, task } = await setup();
+  const id = create('改成好', 'echo 看到了 $(cat a.txt); grep -q 好 a.txt');
+  await finish(await until(() => runs[0]), '坏\n');
+  await until(() => task(id).stage === 'review');
+  assert.equal(test1(task(id)).ok, false);
+  assert.match(test1(task(id)).run!.output, /看到了 坏/);
+  await w.send(id, '没通过，再改');
+  const second = await until(() => runs[1]);
+  assert.equal(runs.length, 2);
+  await finish(second, '好\n');
+  await until(() => task(id).stage === 'review');
+  assert.ok(test1(task(id)).ok);
+  assert.equal(test1(task(id)).commit, task(id).commit);
+  // 试跑只做一次
+  assert.equal(w.state.events.filter((e) => e.type === 'baseline').length, 1);
+  await w.shutdown();
+});
+
+test('验证命令跑不起来：不开工，改好命令后可以重试', async () => {
+  const { w, runs, create, task } = await setup();
+  const id = create('x', 'no-such-tool-here');
+  await until(() => task(id).state === 'failed');
+  assert.match(task(id).error!, /退出码 127[\s\S]*没有开工/);
+  assert.equal(runs.length, 0);
+  w.setVerify(id, 'true');
+  assert.equal(task(id).baseline, null);
+  w.retry(id, 'continue');
+  await finish(await until(() => runs[0]), '好');
+  await until(() => task(id).stage === 'review');
+  assert.ok(test1(task(id)).ok);
+  assert.throws(() => w.setVerify(id, 'a\nb'), /一行/);
+  await w.shutdown();
+});
+
+test('验证中暂停：命令停掉；恢复后只接着验证，不再启动引擎', async () => {
+  const { w, runs, create, task } = await setup();
+  const id = create('x', '[ "$(cat a.txt)" != 好 ] || sleep 74');
+  await finish(await until(() => runs[0]), '好');
+  const busy = async () => (await listProcs()).some((p) => /^sleep 74$/.test(p.command));
+  await until(() => task(id).stage === 'verifying');
+  for (let i = 0; i < 100 && !(await busy()); i++) await sleep(20);
+  await w.pause(id);
+  await until(() => task(id).state === 'paused');
+  assert.equal(await busy(), false);
+  assert.equal(task(id).evidence.length, 0);
+  w.setVerify(id, 'grep -q 好 a.txt');
+  w.resume(id);
+  await until(() => task(id).stage === 'review');
+  assert.ok(test1(task(id)).ok);
+  assert.equal(runs.length, 1);
+  await w.shutdown();
+});
+
+test('验证中服务停止：重启后标为已中断，恢复后接着验证', async () => {
+  const { w, open, runs, create, task } = await setup();
+  const id = create('x', '[ "$(cat a.txt)" != 好 ] || sleep 75');
+  await finish(await until(() => runs[0]), '好');
+  await until(() => task(id).stage === 'verifying');
+  await sleep(200);
+  await w.shutdown();
+  const again = await open();
+  assert.equal(task(id, again).state, 'interrupted');
+  assert.equal(task(id, again).stage, 'verifying');
+  again.setVerify(id, 'true');
+  again.resume(id);
+  await until(() => task(id, again).stage === 'review');
+  assert.ok(test1(task(id, again)).ok);
+  assert.equal(runs.length, 1);
+  await again.shutdown();
+});
+
+test('关掉沙箱后，运行 Agent 改过的代码前先问；不同意就是没有验证', async () => {
+  const { w, projectId, runs, create, task } = await setup();
+  w.setProject(projectId, { fenced: false });
+  const id = create('x', 'echo 跑了');
+  await finish(await until(() => runs[0]), '好');
+  const ask = await until(() => w.state.approvals.find((a) => a.status === 'pending'));
+  assert.equal(ask.command, 'echo 跑了');
+  // 理由不会转给 Agent，不会让它白跑一轮
+  w.decide(ask.id, false, '先不跑');
+  await until(() => task(id).stage === 'review');
+  assert.equal(runs.length, 1);
+  assert.equal(task(id).evidence.length, 0);
+  w.verify(id);
+  w.decide((await until(() => w.state.approvals.find((a) => a.status === 'pending'))).id, true);
+  await until(() => task(id).stage === 'review');
+  assert.ok(test1(task(id)).ok);
+  assert.equal(test1(task(id)).run!.fenced, false);
+  await w.shutdown();
+});
+
+test('依赖清单变了：同意后才在 Agent 的代码上重新初始化', async () => {
+  const { w, repo, projectId, runs, create, task } = await setup();
+  writeFileSync(join(repo, '.gitignore'), 'deps\n');
+  writeFileSync(join(repo, 'package.json'), '旧');
+  await git(repo, ['add', '-A']);
+  await git(repo, ['commit', '-q', '-m', 'deps']);
+  w.setProject(projectId, { setup: 'cp package.json deps' });
+  const id = create('x', 'cat deps');
+  const run = await until(() => runs[0]);
+  writeFileSync(join(run.input.cwd, 'package.json'), '新');
+  // 在开发目录里改依赖，不影响验证用的那份
+  writeFileSync(join(run.input.cwd, 'deps'), '偷偷改过');
+  await finish(run, '好');
+  const ask = await until(() => w.state.approvals.find((a) => a.status === 'pending'));
+  assert.match(ask.detail, /package\.json/);
+  w.decide(ask.id, false);
+  await until(() => task(id).stage === 'review');
+  assert.equal(test1(task(id)).run!.output, '旧');
+  w.verify(id);
+  w.decide((await until(() => w.state.approvals.find((a) => a.status === 'pending'))).id, true);
+  await until(() => task(id).stage === 'review');
+  assert.equal(test1(task(id)).run!.output, '新');
+  // 已经按新清单装过，不再重复问
+  w.verify(id);
+  await until(() => task(id).stage === 'review' && test1(task(id)).run!.output === '新');
+  assert.equal(w.state.approvals.length, 2);
+  await w.shutdown();
 });
 
 test('接口：令牌、来源和访问地址都要对，断线后按序号补发', async () => {

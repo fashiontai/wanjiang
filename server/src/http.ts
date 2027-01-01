@@ -13,7 +13,7 @@ import type {
   WorkEvent,
 } from '../../shared/model.ts';
 import { messageOf, UserError } from './errors.ts';
-import type { NewTask, Workshop } from './workshop.ts';
+import type { NewTask, ProjectPatch, Workshop } from './workshop.ts';
 
 const SNAPSHOT_EVENTS = 5000;
 const COOKIE = 'qunjiang';
@@ -47,7 +47,9 @@ const commands: Record<string, (w: Workshop, b: Body) => unknown> = {
   approve: (w, b) => w.decide(str(b, 'id'), true),
   reject: (w, b) => w.decide(str(b, 'id'), false, str(b, 'reason')),
   addProject: (w, b) => w.addProject(str(b, 'path'), str(b, 'note')),
-  setProject: (w, b) => w.setProject(str(b, 'id'), str(b, 'setup')),
+  setProject: (w, b) => w.setProject(str(b, 'id'), obj<ProjectPatch>(b, 'patch')),
+  setVerify: (w, b) => w.setVerify(str(b, 'taskId'), str(b, 'command')),
+  verify: (w, b) => w.verify(str(b, 'taskId')),
   saveGroup: (w, b) => w.saveGroup(obj<GroupDraft>(b, 'draft')),
   saveAgent: (w, b) => w.saveAgent(obj<Agent>(b, 'agent')),
   removeWorktree: (w, b) => w.removeWorktree(str(b, 'id')),

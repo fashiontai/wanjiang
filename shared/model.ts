@@ -47,6 +47,10 @@ export interface Project {
   path: string;
   /** 开工前在工作树里运行的命令，空字符串表示不需要 */
   setup: string;
+  /** 验证命令在断网沙箱里运行。关掉后每次运行前先问使用者 */
+  fenced: boolean;
+  /** 断网时仍允许连接的本机端口，例如本机数据库 */
+  ports: number[];
 }
 
 export interface Engine {
@@ -107,6 +111,20 @@ export interface FileChange {
   patch: string;
 }
 
+/** 平台运行一次验证命令的结果 */
+export interface CheckRun {
+  command: string;
+  /** 被结束或没能启动时为 null */
+  code: number | null;
+  ok: boolean;
+  /** 一句话结果，例如「通过」「失败（退出码 1）」 */
+  result: string;
+  seconds: number;
+  /** 最后若干行输出 */
+  output: string;
+  fenced: boolean;
+}
+
 export interface Evidence {
   id: string;
   kind: EvidenceKind;
@@ -116,6 +134,8 @@ export interface Evidence {
   summary: string;
   cases?: { name: string; ok: boolean; ms: number }[];
   seconds?: number;
+  /** 真实工作区里由平台运行得到的结果 */
+  run?: CheckRun;
 }
 
 export interface Task {
@@ -145,6 +165,10 @@ export interface Task {
   /** 引擎的会话编号，用来在新进程里续接 */
   sessionId: string | null;
   tokens: number;
+  /** 验证命令，由平台运行。空字符串表示不验证 */
+  verify: string;
+  /** 开工前在原始代码上试跑的结果 */
+  baseline: CheckRun | null;
 }
 
 export interface PlanItem {
@@ -175,6 +199,8 @@ export interface Approval {
   commit: string | null;
   command: string | null;
   detail: string;
+  /** 平台自己要运行命令，不是 Agent 提出的。不同意时不用告诉 Agent */
+  byPlatform?: boolean;
   plan: Plan | null;
   requestedAt: number;
   status: 'pending' | 'approved' | 'rejected' | 'expired';
@@ -193,6 +219,8 @@ export interface Worktree {
   path: string;
   /** 这个工作树开工时用的初始化命令。null 表示还没初始化，Agent 也还没动过它 */
   setup: string | null;
+  /** 平台验证专用的另一个工作树。at 是装依赖时所在的提交 */
+  check: { path: string; at: string } | null;
 }
 
 export interface GroupDraft {
@@ -252,7 +280,11 @@ export type EventBody =
   | { type: 'memory.added'; groupId: string; text: string }
   | { type: 'worktree.created'; worktree: Worktree }
   | { type: 'worktree.setup'; id: string; command: string | null }
+  | { type: 'worktree.check'; id: string; check: Worktree['check'] }
   | { type: 'worktree.removed'; id: string }
+  /** 换了验证命令，之前的结果都作废 */
+  | { type: 'task.verify'; command: string }
+  | { type: 'baseline'; run: CheckRun }
   | { type: 'engine.changed'; id: EngineId; patch: EnginePatch }
   | { type: 'limit.changed'; limit: number }
   | { type: 'project.saved'; project: Project }

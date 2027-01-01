@@ -114,6 +114,11 @@ export abstract class Workbench {
       (k) => !task.evidence.some((e) => e.kind === k && e.ok && e.commit === task.commit),
     );
   }
+  /** 当前提交的验证结果，没有跑过就是 none */
+  verdict(task: Task): 'passed' | 'failed' | 'none' {
+    const e = task.evidence.find((x) => x.kind === 'test' && x.commit === task.commit);
+    return e ? (e.ok ? 'passed' : 'failed') : 'none';
+  }
   /** 不能批准的原因；能批准返回 null */
   blocker(a: Approval): 'evidence' | 'stale' | null {
     if (a.kind !== 'delivery') return null;

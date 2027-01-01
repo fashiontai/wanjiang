@@ -19,19 +19,12 @@ import { demoChanges } from './patches';
 import { buildScript, demoEvidence, toSteps, verifyScript } from './scripts';
 
 const projects: Project[] = [
-  { id: 'web', name: 'shiguang-web', branch: 'main', note: '拾光笔记网页端', path: '', setup: '' },
-  {
-    id: 'mobile',
-    name: 'shiguang-mobile',
-    branch: 'main',
-    note: '拾光笔记移动端',
-    path: '',
-    setup: '',
-  },
-  { id: 'api', name: 'shiguang-api', branch: 'main', note: '同步与账号服务', path: '', setup: '' },
-  { id: 'e2e', name: 'shiguang-e2e', branch: 'main', note: '端到端走查脚本', path: '', setup: '' },
-  { id: 'docs', name: 'shiguang-docs', branch: 'main', note: '帮助文档站点', path: '', setup: '' },
-];
+  { id: 'web', name: 'shiguang-web', note: '拾光笔记网页端' },
+  { id: 'mobile', name: 'shiguang-mobile', note: '拾光笔记移动端' },
+  { id: 'api', name: 'shiguang-api', note: '同步与账号服务' },
+  { id: 'e2e', name: 'shiguang-e2e', note: '端到端走查脚本' },
+  { id: 'docs', name: 'shiguang-docs', note: '帮助文档站点' },
+].map((p) => ({ ...p, branch: 'main', path: '', setup: '', fenced: true, ports: [] }));
 
 const engines: Engine[] = [
   {
@@ -576,6 +569,8 @@ export function createSeed(now: number): WorkState {
       deliveredAt: r.stage === 'done' ? Math.max(dayStart, past(r.ago ?? 0)) : null,
       sessionId: null,
       tokens: 0,
+      verify: '',
+      baseline: null,
     };
     const script =
       r.stage === 'verifying' || r.stage === 'review' || r.stage === 'done'
@@ -690,6 +685,7 @@ export function createSeed(now: number): WorkState {
       merged: t.stage === 'done',
       path: '',
       setup: '',
+      check: null,
     }));
 
   const events: WorkEvent[] = [];

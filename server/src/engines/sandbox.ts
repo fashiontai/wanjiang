@@ -36,6 +36,8 @@ export interface Fence {
   needs?: string[];
   /** 引擎目录里不能改的部分，例如它的权限配置 */
   locked: string[];
+  /** 断网，只留本机网络。这里列出连本机也不许访问的端口 */
+  offline?: { blocked: number[] };
 }
 
 /** 主目录里常见的凭证 */
@@ -75,7 +77,8 @@ export function fence(command: string[], f: Fence): string[] {
     ...(f.files ?? []).map(
       (p) => `(allow file-write* (regex #"^${p.replace(/[.+*?()[\]{}|^$\\]/g, '\\$&')}"))`,
     ),
-    `(deny file-write* ${at('subpath', f.locked)})`,
+    // 空的禁止规则会禁止一切
+    f.locked.length ? `(deny file-write* ${at('subpath', f.locked)})` : '',
     `(deny file-read* file-write* ${at('subpath', [...PRIVATE.map((p) => join(home, p)), f.home])})`,
     // 工作树在数据目录里面，单独放开；上级目录只允许查看是否存在
     `(allow file-read-metadata (subpath ${JSON.stringify(f.home)}))`,
@@ -89,6 +92,29 @@ export function fence(command: string[], f: Fence): string[] {
     '(deny appleevent-send)',
     '(deny lsopen)',
     '(deny network-outbound (regex #"/docker\\.sock$") (regex #"/docker\\.raw\\.sock$"))',
+    ...(f.offline
+      ? [
+          '(deny network*)',
+          '(allow network* (local tcp "localhost:*"))',
+          '(allow network-outbound (remote tcp "localhost:*"))',
+          ...f.offline.blocked.map((p) => `(deny network-outbound (remote tcp "localhost:${p}"))`),
+        ]
+      : []),
   ];
   return [TOOL, '-p', rules.filter(Boolean).join('\n'), ...command];
+}
+
+/**
+ * 本机正在监听的端口。断网的命令如果能连上它们，就能经使用者的本地代理出网，或连到群匠自己。
+ * 命令运行之后才启动的服务不在里面。
+ */
+export async function busyPorts(): Promise<number[]> {
+  const { stdout } = await promisify(execFile)('/usr/sbin/netstat', ['-an', '-p', 'tcp'], {
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const ports = stdout.split('\n').flatMap((l) => {
+    const at = l.includes('LISTEN') ? /[.:](\d+)$/.exec(l.trim().split(/\s+/)[3] ?? '') : null;
+    return at ? [Number(at[1])] : [];
+  });
+  return [...new Set(ports)];
 }

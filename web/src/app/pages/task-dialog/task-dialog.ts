@@ -1,5 +1,12 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { zh } from '../../core/zh';
 import { LiveWorkbench } from '../../live/live-workbench';
@@ -16,6 +23,7 @@ import { Sheet } from '../../ui/sheet/sheet';
 })
 export class TaskDialog {
   protected readonly t = zh.direct;
+  protected readonly v = zh.verify;
   protected readonly wb = inject(LiveWorkbench);
   protected readonly ref = inject(DialogRef);
   private readonly router = inject(Router);
@@ -43,6 +51,15 @@ export class TaskDialog {
   protected readonly projectId = signal(
     this.wb.group(this.data.groupId ?? null)?.projectId || (this.projects()[0]?.value ?? ''),
   );
+  /** 同一个项目多半用同一条命令，先填上次用过的 */
+  private readonly lastVerify = computed(
+    () =>
+      this.wb
+        .state()
+        .tasks.filter((t) => t.projectId === this.projectId() && t.verify)
+        .at(-1)?.verify ?? '',
+  );
+  protected readonly verify = linkedSignal(() => this.lastVerify());
   protected readonly agentId = signal(this.crew()[0]?.value ?? '');
   protected readonly ready = computed(
     () => !!this.title().trim() && !!this.projectId() && !!this.agentId() && !this.busy(),
@@ -59,6 +76,7 @@ export class TaskDialog {
       scope: this.scope(),
       agentId: this.agentId(),
       projectId: this.projectId(),
+      verify: this.verify().trim(),
     });
     this.busy.set(false);
     if (!id) return;

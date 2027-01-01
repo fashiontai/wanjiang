@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { fence, hasSandbox } from '../src/engines/sandbox.ts';
+import { busyPorts, fence, hasSandbox } from '../src/engines/sandbox.ts';
 
 // 系统临时目录本来就允许写，测「写不出去」必须放在别处
 const root = realpathSync(mkdtempSync(join(import.meta.dirname, '.sandbox-')));
@@ -63,3 +64,59 @@ test('外层沙箱：只读角色不能改工作树', { skip: !hasSandbox() }, (
   assert.ok(sh('cat .git', false).ok);
   assert.equal(sh('echo a > x.txt', false).ok, false);
 });
+
+test(
+  '断网沙箱：能访问自己启动的服务，连不上外面和已在监听的端口',
+  {
+    skip: !hasSandbox(),
+  },
+  async () => {
+    const other = createServer((s) => s.on('error', () => {}).end('hi')).listen(0);
+    await new Promise((r) => other.on('listening', r));
+    const { port } = other.address() as AddressInfo;
+    const blocked = await busyPorts();
+    assert.ok(blocked.includes(port));
+    const run = (script: string, ports = blocked) =>
+      new Promise<string>((done) => {
+        const [bin, ...args] = fence([process.execPath, '-e', script], {
+          cwd,
+          writable: true,
+          home,
+          state: [],
+          locked: [],
+          offline: { blocked: ports },
+        });
+        execFile(bin, args, { cwd, timeout: 8000 }, (_, out, err) => done((out || err).trim()));
+      });
+    const connect = (host: string, to: number) =>
+      `require('net').connect(${to}, '${host}').on('connect', function () { console.log('通'); this.destroy() }).on('error', (e) => console.log(e.code))`;
+    const [self, v4, v6, open, lookup, udp, tmp] = await Promise.all([
+      run(
+        `const s = require('net').createServer((c) => c.end()).listen(0, () => require('net').connect(s.address().port, 'localhost').on('connect', function () { console.log('通'); this.destroy(); s.close() }).on('error', (e) => { console.log(e.code); s.close() }))`,
+      ),
+      run(connect('127.0.0.1', port)),
+      run(connect('::1', port)),
+      run(connect('127.0.0.1', port), []),
+      run(`require('dns').lookup('example.com', (e) => console.log(e ? '解析失败' : '解析成功'))`),
+      run(
+        `const d = require('dgram').createSocket('udp4'); d.on('error', (e) => console.log(e.code)); d.send('x', 53, '127.0.0.1', () => { console.log('通'); d.close() })`,
+      ),
+      run(
+        `const f = require('os').tmpdir() + '/qj-' + process.pid; require('fs').writeFileSync(f, ''); require('fs').rmSync(f); console.log('可写')`,
+      ),
+    ]);
+    other.close();
+    assert.deepEqual(
+      { self, v4, v6, open, lookup, udp, tmp },
+      {
+        self: '通',
+        v4: 'EPERM',
+        v6: 'EPERM',
+        open: '通',
+        lookup: '解析失败',
+        udp: 'EPERM',
+        tmp: '可写',
+      },
+    );
+  },
+);

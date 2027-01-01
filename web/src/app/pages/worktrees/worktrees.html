@@ -51,28 +51,53 @@
       @if (live && current(); as p) {
         <form
           class="mb-5 grid gap-2 rounded-xl border border-line bg-col p-4 text-sm"
-          (submit)="saveSetup($event, p.id)"
+          (submit)="save($event, p.id)"
         >
           <label class="font-semibold" for="p-setup">{{ z.live.setup }}</label>
-          <div class="flex gap-2">
-            <input
-              #command
-              id="p-setup"
-              class="field flex-1 font-mono"
-              [value]="setup()"
-              (input)="setup.set(command.value)"
-              [placeholder]="z.live.setupHint"
-              aria-describedby="p-setup-note"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button class="btn" [disabled]="setup().trim() === p.setup">{{ z.common.save }}</button>
-          </div>
+          <input
+            #command
+            id="p-setup"
+            class="field font-mono"
+            [value]="form().setup"
+            (input)="edit({ setup: command.value })"
+            [placeholder]="z.live.setupHint"
+            aria-describedby="p-setup-note"
+            autocomplete="off"
+            spellcheck="false"
+          />
           <p id="p-setup-note" class="leading-relaxed text-dim">
             {{ z.live.setupNote }}
             <br />
             {{ z.live.setupWarn }}
           </p>
+          <div class="mt-3 grid grid-cols-[minmax(0,1fr)_16rem] items-start gap-x-6 gap-y-2">
+            <div>
+              <q-check
+                class="font-semibold"
+                [checked]="form().fenced"
+                (checkedChange)="edit({ fenced: $event })"
+              >
+                {{ z.verify.fenced }}
+              </q-check>
+              <p class="mt-2 leading-relaxed text-dim">{{ z.verify.fencedNote }}</p>
+            </div>
+            <div>
+              <label class="label" for="p-ports">{{ z.verify.ports }}</label>
+              <input
+                #ports
+                id="p-ports"
+                class="field font-mono"
+                [value]="form().ports"
+                (input)="edit({ ports: ports.value })"
+                [placeholder]="z.verify.portsHint"
+                [disabled]="!form().fenced"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+          <button class="btn mt-2 justify-self-start" [disabled]="!changed()">
+            {{ z.common.save }}
+          </button>
         </form>
       }
       @if (rows().length) {
@@ -92,7 +117,7 @@
           <tbody>
             @for (r of rows(); track r.w.id) {
               <tr class="hover:bg-white/3">
-                <td class="font-mono">{{ r.w.branch }}</td>
+                <td class="font-mono whitespace-nowrap">{{ r.w.branch }}</td>
                 <td>
                   @if (r.task; as k) {
                     <a [routerLink]="['/tasks', k.id]" class="mr-2 hover:underline">
@@ -101,9 +126,9 @@
                     <q-state [state]="k.state" />
                   }
                 </td>
-                <td class="font-mono text-dim">{{ r.w.base }}</td>
+                <td class="font-mono text-dim" [title]="r.w.base">{{ r.w.base.slice(0, 7) }}</td>
                 <td class="text-dim tabular-nums">{{ r.w.port }}</td>
-                <td>
+                <td class="whitespace-nowrap">
                   <span
                     [class.text-ok]="r.merged"
                     [class.text-you]="!r.merged && r.touched"

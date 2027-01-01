@@ -30,6 +30,21 @@
         <h3 class="label">{{ t.acceptance }}</h3>
         <q-list-editor [label]="t.acceptance" [(items)]="acceptance" />
       </div>
+      <div>
+        <label class="label" for="d-verify">{{ t.verify }}</label>
+        <input
+          #ve
+          id="d-verify"
+          class="field font-mono"
+          [value]="verify()"
+          (input)="verify.set(ve.value)"
+          [placeholder]="v.placeholder"
+          aria-describedby="d-verify-note"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <p id="d-verify-note" class="mt-1.5 text-xs text-dim">{{ t.verifyNote }}</p>
+      </div>
       <div class="grid grid-cols-3 gap-4">
         <div>
           <label class="label" for="d-project">{{ t.project }}</label>

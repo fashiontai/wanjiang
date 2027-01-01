@@ -10,7 +10,23 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
 
   switch (e.type) {
     case 'task.created':
-      return { ...s, tasks: [...s.tasks, e.task] };
+      // 旧记录没有验证命令
+      return {
+        ...s,
+        tasks: [
+          ...s.tasks,
+          { ...e.task, verify: e.task.verify ?? '', baseline: e.task.baseline ?? null },
+        ],
+      };
+    case 'task.verify':
+      return patch(() => ({
+        verify: e.command,
+        baseline: null,
+        evidence: [],
+        requires: e.command ? ['test'] : [],
+      }));
+    case 'baseline':
+      return patch(() => ({ baseline: e.run }));
     case 'task.stage':
       return patch(() => ({
         stage: e.stage,
@@ -119,13 +135,22 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
         ...s,
         worktrees: [
           ...s.worktrees,
-          { ...e.worktree, setup: e.worktree.setup === undefined ? '' : e.worktree.setup },
+          {
+            ...e.worktree,
+            setup: e.worktree.setup === undefined ? '' : e.worktree.setup,
+            check: e.worktree.check ?? null,
+          },
         ],
       };
     case 'worktree.setup':
       return {
         ...s,
         worktrees: s.worktrees.map((w) => (w.id === e.id ? { ...w, setup: e.command } : w)),
+      };
+    case 'worktree.check':
+      return {
+        ...s,
+        worktrees: s.worktrees.map((w) => (w.id === e.id ? { ...w, check: e.check } : w)),
       };
     case 'worktree.removed':
       return { ...s, worktrees: s.worktrees.filter((w) => w.id !== e.id) };
@@ -138,7 +163,12 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
       return { ...s, limit: e.limit };
     case 'project.saved': {
       // 旧记录没有 setup
-      const project = { ...e.project, setup: e.project.setup ?? '' };
+      const project = {
+        ...e.project,
+        setup: e.project.setup ?? '',
+        fenced: e.project.fenced ?? true,
+        ports: e.project.ports ?? [],
+      };
       return {
         ...s,
         projects: s.projects.some((p) => p.id === project.id)

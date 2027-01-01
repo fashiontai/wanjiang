@@ -14,13 +14,14 @@ import { Worktree } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
 import { LiveWorkbench } from '../../live/live-workbench';
+import { Check } from '../../ui/check/check';
 import { Icon } from '../../ui/icon/icon';
 import { StateBadge } from '../../ui/state-badge/state-badge';
 import { Ui } from '../../ui/ui';
 
 @Component({
   selector: 'q-worktrees',
-  imports: [RouterLink, Icon, StateBadge],
+  imports: [Check, RouterLink, Icon, StateBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full' },
   templateUrl: './worktrees.html',
@@ -72,16 +73,34 @@ export class WorktreesPage {
     await this.router.navigate(['/worktrees'], { queryParams: { project: done.id } });
   }
   // 源是文字，别的事件刷新状态时不会冲掉正在填的内容；带上编号，切换项目时才会重置
-  private readonly saved = computed(() => `${this.current()?.id}\n${this.current()?.setup}`);
-  protected readonly setup = linkedSignal(() => {
-    this.saved();
-    return untracked(this.current)?.setup ?? '';
+  private readonly saved = computed(() => {
+    const p = this.current();
+    return p && JSON.stringify([p.id, p.setup, p.fenced, p.ports]);
   });
-  protected async saveSetup(e: Event, projectId: string) {
+  protected readonly form = linkedSignal(() => {
+    this.saved();
+    const p = untracked(this.current);
+    return { setup: p?.setup ?? '', fenced: p?.fenced ?? true, ports: p?.ports.join(', ') ?? '' };
+  });
+  protected edit(patch: Partial<{ setup: string; fenced: boolean; ports: string }>) {
+    this.form.update((f) => ({ ...f, ...patch }));
+  }
+  protected readonly changed = computed(() => {
+    const p = this.current();
+    const f = this.form();
+    return (
+      !!p &&
+      (f.setup.trim() !== p.setup || f.fenced !== p.fenced || f.ports.trim() !== p.ports.join(', '))
+    );
+  });
+  protected async save(e: Event, projectId: string) {
     e.preventDefault();
-    const setup = this.setup().trim();
-    if (!(await this.injector.get(LiveWorkbench).setProjectSetup(projectId, setup))) return;
-    this.ui.toast(setup ? zh.live.setupSaved : zh.live.setupCleared);
+    const { setup, fenced, ports } = this.form();
+    const list = ports.split(/[\s,，、]+/).filter(Boolean);
+    if (!list.every((p) => /^\d+$/.test(p))) return this.ui.toast(zh.verify.portsBad);
+    const patch = { setup: setup.trim(), fenced, ports: list.map(Number) };
+    if (await this.injector.get(LiveWorkbench).setProject(projectId, patch))
+      this.ui.toast(zh.live.projectSaved);
   }
   protected countOf(id: string) {
     return this.wb.state().worktrees.filter((w) => w.projectId === id).length;

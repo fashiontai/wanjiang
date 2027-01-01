@@ -1,0 +1,70 @@
+<form class="card grid gap-2 p-4 text-sm" (submit)="save($event)">
+  <label class="font-semibold" for="v-command">{{ t.command }}</label>
+  <div class="flex gap-2">
+    <input
+      #c
+      id="v-command"
+      class="field flex-1 font-mono"
+      [value]="command()"
+      (input)="command.set(c.value)"
+      [placeholder]="t.placeholder"
+      [disabled]="!idle()"
+      aria-describedby="v-note"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <button class="btn" [disabled]="!idle() || command().trim() === task().verify">
+      {{ z.common.save }}
+    </button>
+    <button
+      type="button"
+      class="btn"
+      [disabled]="!canRun() || command().trim() !== task().verify"
+      (click)="wb.verify(task().id)"
+    >
+      <q-icon name="retry" size="1rem" />
+      {{ t.again }}
+    </button>
+  </div>
+  <p id="v-note" class="leading-relaxed text-dim">{{ t.note }}</p>
+</form>
+
+@for (r of runs(); track r.id) {
+  <section class="card mt-3 p-4">
+    <h3 class="flex items-center gap-2 font-semibold">
+      <q-icon
+        [name]="r.run.ok ? 'check' : 'close'"
+        size="1.1rem"
+        [class.text-ok]="r.run.ok"
+        [class.text-bad]="!r.run.ok"
+      />
+      {{ r.title }}
+      <span class="ml-auto font-mono text-xs font-normal text-faint">{{ r.commit }}</span>
+    </h3>
+    <p class="mt-1 text-sm" [class.text-dim]="r.run.ok" [class.text-bad]="!r.run.ok">
+      {{ r.run.result }}
+    </p>
+    <p class="mt-1 text-xs text-faint">
+      {{ t.meta(r.run.seconds, r.run.fenced) }}
+      @if (r.run.command !== task().verify) {
+        · {{ t.ran(r.run.command) }}
+      }
+    </p>
+    @if (r.run.output) {
+      <pre
+        class="mt-3 max-h-80 overflow-auto rounded-lg bg-black/30 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+        tabindex="0"
+        [attr.aria-label]="t.output"
+        [textContent]="r.run.output"
+      ></pre>
+    }
+    @if (r.id === 'final' && !r.run.ok && done()) {
+      <button type="button" class="btn mt-3" (click)="sendBack()">
+        <q-icon name="back" size="1rem" />
+        {{ t.sendBack }}
+      </button>
+    }
+  </section>
+} @empty {
+  <p class="py-10 text-center text-sm text-dim">{{ task().verify ? t.notYet : t.none }}</p>
+}

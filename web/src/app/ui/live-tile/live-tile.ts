@@ -27,7 +27,8 @@ export class LiveTile {
   protected readonly view = computed(() => {
     const t = this.task()!;
     const role = this.agent()?.role;
-    if (t.stage === 'verifying' && role === 'tester' && t.steps[0]?.done)
+    // 走查画面是演示用的，真实工作区没有就不显示
+    if (this.wb.mode === 'demo' && t.stage === 'verifying' && role === 'tester' && t.steps[0]?.done)
       return { kind: 'scene', title: t.title, tab: 'evidence', lines: [] };
     if (t.stage === 'verifying' && role === 'reviewer' && t.changes.length) {
       const f = t.changes[0];

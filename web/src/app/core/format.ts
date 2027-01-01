@@ -37,6 +37,8 @@ export function describe(e: WorkEvent, wb: Workbench): { tone: Tone; text: strin
     case 'changes':
       return { tone: 'ok', text: t.changes(e.commit, e.files.length) };
     case 'evidence':
+      if (e.evidence.run)
+        return { tone: e.evidence.ok ? 'ok' : 'warn', text: t.verified(e.evidence.summary) };
       return { tone: 'ok', text: t.evidence(zh.evidence[e.evidence.kind]) };
     case 'approval.requested':
       return { tone: 'warn', text: t.requested(zh.approvalKind[e.approval.kind]) };

@@ -106,6 +106,7 @@ export class DemoWorkbench extends Workbench {
             merged: false,
             path: '',
             setup: '',
+            check: null,
           },
         },
         t,
@@ -510,6 +511,8 @@ export class DemoWorkbench extends Workbench {
         deliveredAt: null,
         sessionId: null,
         tokens: 0,
+        verify: '',
+        baseline: null,
       };
       task.steps = toSteps(buildScript(task));
       this.emit({ type: 'task.created', task }, task);

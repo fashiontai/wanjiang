@@ -45,9 +45,9 @@ export class ApprovalsPage {
   }
   protected async reject() {
     const a = this.current()!;
-    const reason = await this.ui.askReason();
-    if (!reason) return;
-    this.wb.reject(a.id, reason);
+    const reason = a.byPlatform ? '' : await this.ui.askReason();
+    if (!reason && !a.byPlatform) return;
+    this.wb.reject(a.id, reason ?? '');
     this.ui.toast(this.t.toastRejected);
   }
 }

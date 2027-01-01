@@ -11,6 +11,7 @@ import { Face } from '../../ui/face/face';
 import { Icon } from '../../ui/icon/icon';
 import { LogView } from '../../ui/log-view/log-view';
 import { StateBadge } from '../../ui/state-badge/state-badge';
+import { Verification } from '../../ui/verification/verification';
 import { Ui } from '../../ui/ui';
 
 const TABS = ['overview', 'log', 'chat', 'changes', 'evidence', 'approvals'] as const;
@@ -18,7 +19,7 @@ type Tab = (typeof TABS)[number];
 
 @Component({
   selector: 'q-task',
-  imports: [RouterLink, Chat, Diff, EvidenceView, Face, Icon, LogView, StateBadge],
+  imports: [RouterLink, Chat, Diff, EvidenceView, Face, Icon, LogView, StateBadge, Verification],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full' },
   templateUrl: './task.html',
@@ -35,8 +36,7 @@ export class TaskPage {
   protected readonly clock = clock;
   protected readonly stages = STAGES;
   protected readonly live = this.wb.mode === 'live';
-  /** 证据采集在第四阶段开放，真实工作区先不显示这个标签 */
-  protected readonly tabs = TABS.filter((x) => !this.live || x !== 'evidence');
+  protected readonly tabs = TABS;
 
   protected readonly task = computed(() => this.wb.task(this.id()));
   protected readonly current = computed(
@@ -65,9 +65,10 @@ export class TaskPage {
       !['finished', 'cancelled', 'cancelling', 'pausing', 'resuming'].includes(this.task()!.state),
   );
 
-  /** 真实工作区还没有自动验证，走到后面的阶段也不能显示成验证过 */
-  protected skipped(s: Stage) {
-    return this.live && s === 'verifying' && this.at() > STAGES.indexOf('verifying');
+  /** 真实工作区里，走过验证阶段不等于验证通过，以当前提交的结果为准 */
+  protected verdict(s: Stage): 'passed' | 'failed' | 'none' | null {
+    if (!this.live || s !== 'verifying' || this.at() <= STAGES.indexOf('verifying')) return null;
+    return this.wb.verdict(this.task()!);
   }
   protected count(x: Tab) {
     const k = this.task()!;
@@ -97,10 +98,10 @@ export class TaskPage {
     this.ui.toast(a.kind === 'danger' ? zh.approvals.toastAllowed : zh.approvals.toastApproved(1));
   }
   protected async reject() {
-    const id = this.approval()!.id;
-    const reason = await this.ui.askReason();
-    if (!reason) return;
-    this.wb.reject(id, reason);
+    const { id, byPlatform } = this.approval()!;
+    const reason = byPlatform ? '' : await this.ui.askReason();
+    if (!reason && !byPlatform) return;
+    this.wb.reject(id, reason ?? '');
     this.ui.toast(zh.approvals.toastRejected);
   }
   protected async cancel() {

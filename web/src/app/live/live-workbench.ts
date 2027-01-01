@@ -7,6 +7,7 @@ import {
   EnginePatch,
   GroupDraft,
   Plan,
+  Project,
   RetryMode,
   WorkEvent,
   WorkState,
@@ -24,6 +25,7 @@ export interface NewTask {
   scope: string;
   agentId: string;
   projectId: string;
+  verify: string;
 }
 
 /** 服务每 5 秒发一次心跳，超过这个时间没有任何消息就当作断线 */
@@ -146,9 +148,15 @@ export class LiveWorkbench extends Workbench {
   addProject(path: string) {
     return this.run<{ id: string; dirty: number }>('addProject', { path, note: '' });
   }
-  /** 开工前在工作树里运行的命令，空字符串表示不需要 */
-  setProjectSetup(id: string, setup: string) {
-    return this.run('setProject', { id, setup });
+  setProject(id: string, patch: Partial<Pick<Project, 'setup' | 'fenced' | 'ports'>>) {
+    return this.run('setProject', { id, patch });
+  }
+  setVerify(taskId: string, command: string) {
+    return this.run('setVerify', { taskId, command });
+  }
+  /** 不动代码，把验证命令再跑一遍 */
+  verify(taskId: string) {
+    void this.run('verify', { taskId });
   }
   checkEngine(id: EngineId) {
     return this.run('checkEngine', { id });
