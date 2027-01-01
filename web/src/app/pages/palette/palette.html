@@ -1,0 +1,35 @@
+<div class="flex items-center gap-3 border-b border-line px-4">
+  <q-icon name="search" class="text-dim" />
+  <input
+    #q
+    class="flex-1 bg-transparent py-4 focus:outline-none"
+    cdkFocusInitial
+    role="combobox"
+    aria-expanded="true"
+    aria-controls="hits"
+    [attr.aria-activedescendant]="'hit-' + at()"
+    [attr.aria-label]="t.label"
+    [placeholder]="t.placeholder"
+    (input)="query.set(q.value); at.set(0)"
+    (keydown.arrowdown)="move(1, $event)"
+    (keydown.arrowup)="move(-1, $event)"
+    (keydown.enter)="run(hits()[at()])"
+  />
+</div>
+<ul id="hits" role="listbox" class="max-h-[50vh] overflow-y-auto p-2" [attr.aria-label]="t.label">
+  @for (h of hits(); track $index) {
+    <li
+      role="option"
+      [id]="'hit-' + $index"
+      [attr.aria-selected]="$index === at()"
+      (click)="run(h)"
+      (mouseenter)="at.set($index)"
+      class="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm"
+      [class.bg-raise]="$index === at()"
+    >
+      <q-icon [name]="h.icon" class="text-dim" size="1.05rem" />
+      <span class="truncate">{{ h.text }}</span>
+      <span class="ml-auto flex-none text-xs text-faint">{{ h.kind }}</span>
+    </li>
+  }
+</ul>

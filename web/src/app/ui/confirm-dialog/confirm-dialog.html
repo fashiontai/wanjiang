@@ -1,0 +1,15 @@
+<q-sheet [heading]="d.title">
+  <p class="text-sm leading-relaxed text-dim">{{ d.text }}</p>
+  <div foot class="ml-auto flex gap-2">
+    <button class="btn" type="button" (click)="ref.close(false)">{{ d.no }}</button>
+    <button
+      class="btn"
+      [class.btn-bad]="d.danger"
+      [class.btn-primary]="!d.danger"
+      type="button"
+      (click)="ref.close(true)"
+    >
+      {{ d.yes }}
+    </button>
+  </div>
+</q-sheet>

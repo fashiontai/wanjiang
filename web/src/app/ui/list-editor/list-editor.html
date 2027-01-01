@@ -1,0 +1,24 @@
+<ul class="grid gap-1.5 text-sm">
+  @for (x of items(); track $index) {
+    <li class="flex items-center gap-2">
+      <q-icon name="check" size="0.95rem" class="text-ok" />
+      <span class="flex-1">{{ x }}</span>
+      <button
+        type="button"
+        class="rounded p-0.5 text-faint hover:text-ink"
+        (click)="drop($index)"
+        [attr.aria-label]="t.common.remove + '：' + x"
+      >
+        <q-icon name="close" size="0.9rem" />
+      </button>
+    </li>
+  }
+</ul>
+<input
+  #box
+  class="mt-2 w-full border-b border-line bg-transparent py-1 text-sm focus:border-info focus:outline-none"
+  [placeholder]="t.group.addHint"
+  [attr.aria-label]="label() + '，' + t.group.addHint"
+  (keydown.enter)="add(box, $event)"
+  (blur)="add(box)"
+/>

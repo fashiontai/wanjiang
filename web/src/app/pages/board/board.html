@@ -1,0 +1,226 @@
+@if (group(); as g) {
+  <div class="page">
+    <header class="page-head">
+      <a href="/" (click)="ui.zoom($event, g.id, '/')" class="btn">
+        <q-icon name="back" size="1rem" />
+        {{ z.nav.overview }}
+      </a>
+      @if (wb.agent(g.leadId); as lead) {
+        <q-face [shape]="lead.shape" [color]="lead.color" size="2.6rem" [tile]="true" />
+      }
+      <h1 class="text-xl font-semibold">{{ g.name }}</h1>
+      <span class="text-sm text-dim">{{ z.overview.groupLine(members().length) }}</span>
+      <button type="button" class="btn btn-ghost px-2" (click)="ui.editGroup(g.id)">
+        <q-icon name="pencil" size="1rem" />
+        {{ z.common.edit }}
+      </button>
+      <div class="ml-auto flex items-center gap-4 text-sm">
+        <span>{{ t.runBy(wb.agent(g.leadId)?.name ?? '') }}</span>
+        <span class="dot text-ok">{{ t.working(running().length) }}</span>
+        @if (waiting().length; as n) {
+          <a routerLink="/approvals" class="dot text-you hover:underline">{{ t.needYou(n) }}</a>
+        }
+        @if (approved()) {
+          <span class="flex items-center gap-1 px-3 py-1.5 text-ok">
+            <q-icon name="check" size="1rem" />
+            {{ t.approved }}
+          </span>
+        } @else {
+          <button
+            type="button"
+            class="btn"
+            [class.btn-primary]="deliveries().length"
+            [disabled]="!deliveries().length"
+            (click)="approveAll()"
+          >
+            {{ t.approveAll }}
+          </button>
+        }
+        <button type="button" class="btn" (click)="ui.newTask('', g.id)">
+          <q-icon name="plus" size="1rem" />
+          {{ t.newTask }}
+        </button>
+      </div>
+    </header>
+
+    <div class="grid min-h-0 flex-1 grid-cols-[17rem_minmax(0,1fr)]">
+      <aside class="min-h-0 overflow-y-auto border-r border-line px-4 py-4 text-sm">
+        <h2 class="text-dim">{{ t.goal }}</h2>
+        <p class="mt-1 text-base leading-snug font-semibold">{{ g.goal }}</p>
+        @for (a of others(); track a.id) {
+          <a
+            routerLink="/approvals"
+            [queryParams]="{ id: a.id }"
+            class="mt-3 block rounded-lg border border-you-line bg-you-bg px-3 py-2 text-you hover:bg-[#33241a]"
+          >
+            <span class="block text-xs">{{ z.approvalKind[a.kind] }}</span>
+            {{ a.title }}
+          </a>
+        }
+        <h2 class="mt-5 text-dim">{{ t.memory }}</h2>
+        <ul class="mt-1.5 grid gap-1.5">
+          @for (m of g.memory; track m.text) {
+            <li class="rise flex items-start gap-2">
+              <q-icon name="check" size="0.95rem" class="mt-0.5 text-dim" />
+              <span class="flex-1">{{ m.text }}</span>
+              @if (m.fresh) {
+                <span class="text-xs text-ok">{{ t.fresh }}</span>
+              }
+            </li>
+          }
+        </ul>
+        <h2 class="mt-5 text-dim">{{ t.members }}</h2>
+        <ul class="mt-2 grid gap-2.5">
+          @for (a of members(); track a.id; let i = $index) {
+            <li class="rise" [style.animation-delay.ms]="g.fresh ? i * 130 : 0">
+              <a
+                [routerLink]="['/agents', a.id]"
+                class="flex items-center gap-3 rounded-lg hover:bg-white/5"
+              >
+                <q-face
+                  [shape]="a.shape"
+                  [color]="a.color"
+                  size="2.3rem"
+                  [tile]="true"
+                  [live]="!!wb.currentTask(a.id)"
+                />
+                <span class="min-w-0 leading-tight">
+                  <b class="block truncate font-semibold">{{ a.name }}</b>
+                  <span class="block truncate text-dim">
+                    {{
+                      wb.currentTask(a.id)?.activity ||
+                        (a.role === 'lead' && running().length ? t.leading : t.standby)
+                    }}
+                  </span>
+                </span>
+              </a>
+            </li>
+          }
+        </ul>
+      </aside>
+
+      <div class="flex min-h-0 min-w-0 flex-col gap-3 p-3.5">
+        <div #stage class="relative grid min-h-0 flex-1 grid-cols-5 gap-2.5">
+          @for (c of columns(); track c.stage) {
+            <section
+              class="flex min-h-0 min-w-0 flex-col rounded-xl border {{
+                c.stage === 'review'
+                  ? 'review border-you-line bg-linear-to-b from-[#2c1f14] to-[#20170f]'
+                  : 'border-line bg-col'
+              }}"
+              [attr.aria-label]="z.stage[c.stage]"
+            >
+              <h2
+                class="flex flex-none items-center px-3.5 pt-3 pb-2 font-semibold"
+                [class.text-you]="c.stage === 'review'"
+              >
+                {{ z.stage[c.stage] }}
+                <span
+                  class="ml-auto font-normal tabular-nums {{
+                    c.stage === 'review' ? 'text-you' : 'text-faint'
+                  }}"
+                >
+                  {{ c.tasks.length }}
+                </span>
+              </h2>
+              <ul class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1.5 pb-2">
+                @for (k of c.tasks; track k.id) {
+                  <li class="relative mb-2" [attr.data-task]="k.id">
+                    @if (c.stage === 'review') {
+                      <a
+                        [routerLink]="['/tasks', k.id]"
+                        [queryParams]="{ tab: 'evidence' }"
+                        class="block rounded-xl border border-you-line bg-[#3a281a] px-3 py-2.5 text-you shadow-[0_-4px_12px_#0005] transition-colors hover:bg-[#4a3320]"
+                      >
+                        <b class="block truncate text-sm font-semibold">{{ k.title }}</b>
+                        <span class="mt-2 flex items-center gap-2 text-sm text-ink">
+                          @if (wb.agent(k.assigneeId); as a) {
+                            <q-face [shape]="a.shape" [color]="a.color" size="1.2rem" />
+                            {{ a.name }}
+                          }
+                          <span class="ml-auto text-dim">{{ k.id }}</span>
+                        </span>
+                      </a>
+                    } @else {
+                      <a
+                        [routerLink]="['/tasks', k.id]"
+                        class="card block px-3 py-2.5 transition-colors hover:border-edge"
+                      >
+                        <b class="block truncate text-sm font-semibold">{{ k.title }}</b>
+                        <span class="mt-2 flex items-center gap-2 text-sm">
+                          @if (wb.agent(k.assigneeId); as a) {
+                            <q-face
+                              [shape]="a.shape"
+                              [color]="a.color"
+                              size="1.2rem"
+                              [live]="k.state === 'running'"
+                            />
+                            <span class="truncate">{{ a.name }}</span>
+                          }
+                          <span class="ml-auto text-faint">{{ k.id }}</span>
+                        </span>
+                        <span class="mt-2 flex min-h-5 items-center gap-2 text-xs text-dim">
+                          @if (c.stage === 'done') {
+                            <span class="flex items-center gap-1 text-ok">
+                              <q-icon name="check" size="0.9rem" />
+                              {{ t.delivered }}
+                            </span>
+                          } @else if (k.state === 'queued') {
+                            <span class="truncate">{{ blockedBy(k) }}</span>
+                          } @else if (k.state === 'running') {
+                            <span class="truncate">{{ k.activity }}</span>
+                            <span class="ml-auto flex-none tabular-nums">
+                              {{ t.step(stepNo(k), k.steps.length) }}
+                            </span>
+                          } @else {
+                            <q-state [state]="k.state" />
+                          }
+                        </span>
+                        @if (k.state === 'running') {
+                          <span class="mt-2 flex gap-1" aria-hidden="true">
+                            @for (x of k.steps; track $index) {
+                              <i
+                                class="h-[3px] flex-1 rounded-full"
+                                [style.background]="
+                                  x.done ? wb.agent(k.assigneeId)?.color : '#ffffff1f'
+                                "
+                              ></i>
+                            }
+                          </span>
+                        }
+                      </a>
+                    }
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+          @if (!tasks().length) {
+            <div
+              class="absolute inset-0 grid place-content-center justify-items-center gap-2 rounded-xl bg-panel/80 text-center"
+            >
+              <b class="text-lg font-semibold">{{ t.emptyTitle }}</b>
+              <p class="text-sm text-dim">{{ t.emptyText }}</p>
+              <button type="button" class="btn btn-primary mt-2" (click)="ui.newTask('', g.id)">
+                <q-icon name="plus" size="1rem" />
+                {{ t.newTask }}
+              </button>
+            </div>
+          }
+        </div>
+        <section class="flex-none">
+          <h2 class="mb-2 flex items-center gap-2 text-sm">
+            <q-icon name="screen" size="1.1rem" class="text-dim" />
+            <b class="font-semibold">{{ t.site }}</b>
+            <span class="text-dim">{{ t.siteNote(running().length) }}</span>
+          </h2>
+          <div class="grid grid-cols-4 gap-3">
+            @for (i of [0, 1, 2, 3]; track i) {
+              <q-live-tile [task]="site()[i]" [night]="g.fresh" />
+            }
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+}

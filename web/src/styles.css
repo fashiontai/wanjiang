@@ -1,0 +1,174 @@
+@import 'tailwindcss';
+@import '@angular/cdk/overlay-prebuilt.css';
+
+@theme {
+  --color-app: #0c0e0b;
+  --color-panel: #181818;
+  --color-col: #1c1c1c;
+  --color-card: #262626;
+  --color-raise: #303030;
+  --color-line: #ffffff17;
+  --color-edge: #ffffff26;
+  --color-ink: #f2f2ef;
+  --color-dim: #a8a8a3;
+  --color-faint: #878781;
+  --color-brand: #fb7918;
+  --color-brand-dim: #694027;
+  --color-you: #f3b27a;
+  --color-you-bg: #231910;
+  --color-you-line: #8f5d36;
+  --color-ok: #74cf9f;
+  --color-ok-bg: #1a2d22;
+  --color-ok-line: #3c7a58;
+  --color-repo: #1f1d17;
+  --color-repo-line: #3c3222;
+  --color-bad: #ff8177;
+  --color-bad-bg: #2d1917;
+  --color-info: #8db8ff;
+
+  --font-sans:
+    Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC',
+    sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, Menlo, Consolas, 'PingFang SC', monospace;
+
+  --text-xs: 0.86rem;
+  --text-sm: 0.97rem;
+}
+
+@layer base {
+  html {
+    font-size: clamp(14px, min(1vw, 1.6vh), 21px);
+    background: var(--color-app);
+    color: var(--color-ink);
+  }
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  [role='button'],
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-info);
+    outline-offset: 2px;
+  }
+  h1:focus {
+    outline: none;
+  }
+  ::selection {
+    background: #fb791866;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #ffffff26 transparent;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-faint);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-raise px-3 py-1.5 text-sm font-medium whitespace-nowrap text-ink transition-colors hover:bg-[#3a3a3a] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-raise;
+  }
+  .btn-primary {
+    @apply border-transparent bg-ink text-[#161616] hover:bg-white disabled:hover:bg-ink;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent text-dim hover:bg-white/8 hover:text-ink;
+  }
+  .btn-bad {
+    @apply border-bad/40 bg-bad-bg text-bad hover:bg-[#3b201d];
+  }
+  .card {
+    @apply rounded-xl border border-line bg-linear-to-b from-[#282828] to-[#242424];
+  }
+  .field {
+    @apply w-full rounded-lg border border-line bg-[#111] px-3 py-2 text-sm text-ink transition-colors hover:border-edge focus:border-info focus:outline-none;
+  }
+  .label {
+    @apply mb-1.5 block text-xs text-dim;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md bg-white/7 px-2 py-0.5 text-xs text-ink;
+  }
+  .dot {
+    @apply inline-flex items-center;
+  }
+  .dot::before {
+    content: '';
+    @apply mr-2 size-[0.3rem] flex-none rounded-full bg-current;
+  }
+  .page {
+    @apply flex h-full min-h-0 flex-col;
+  }
+  .page-head {
+    @apply flex flex-none items-center gap-4 border-b border-line px-5 py-3;
+  }
+  .tab {
+    @apply inline-flex items-baseline border-b-2 border-transparent px-1 py-2.5 text-sm whitespace-nowrap text-dim transition-colors hover:text-ink;
+  }
+  .tab[aria-selected='true'] {
+    @apply border-brand text-ink;
+  }
+}
+
+/* 弹窗：背景压暗，内容轻微上浮 */
+.scrim {
+  background: #0a0b09d9;
+}
+.cdk-overlay-pane.sheet {
+  animation: sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.rise {
+  animation: rise 0.28s ease-out both;
+}
+
+/* 小组卡片展开成看板，返回时收回 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.18s;
+}
+::view-transition-group(group-panel) {
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.3, 0.75, 0.25, 1);
+}
+::view-transition-old(group-panel),
+::view-transition-new(group-panel) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+html.going-back::view-transition-group(group-panel) {
+  animation-duration: 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

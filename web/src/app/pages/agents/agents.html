@@ -1,0 +1,293 @@
+<div class="page">
+  <header class="page-head">
+    <h1 class="text-xl font-semibold">{{ t.title }}</h1>
+    <span class="text-sm text-dim">{{ z.overview.agents(wb.state().agents.length) }}</span>
+    <a routerLink="/agents/new" class="btn btn-primary ml-auto">
+      <q-icon name="plus" size="1rem" />
+      {{ t.create }}
+    </a>
+  </header>
+  <div class="grid min-h-0 flex-1 grid-cols-[22rem_minmax(0,1fr)]">
+    <div class="flex min-h-0 flex-col border-r border-line">
+      <div class="p-3">
+        <input
+          #q
+          class="field"
+          type="search"
+          [value]="query()"
+          (input)="query.set(q.value)"
+          [placeholder]="t.search"
+          [attr.aria-label]="t.search"
+        />
+      </div>
+      <div class="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+        @for (g of sections(); track g.id) {
+          <h2 class="px-2 pt-2 pb-1.5 text-xs text-dim">{{ g.name }}</h2>
+          <ul>
+            @for (a of g.agents; track a.id) {
+              <li>
+                <a
+                  [routerLink]="['/agents', a.id]"
+                  [attr.aria-current]="a.id === id()"
+                  class="flex items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-white/5"
+                  [class.bg-white/10]="a.id === id()"
+                >
+                  <q-face
+                    [shape]="a.shape"
+                    [color]="a.color"
+                    size="2.3rem"
+                    [tile]="true"
+                    [live]="!!wb.currentTask(a.id)"
+                  />
+                  <span class="min-w-0 flex-1 text-sm leading-tight">
+                    <b class="block truncate font-semibold">{{ a.name }}</b>
+                    <span class="block truncate text-dim">
+                      {{ z.role[a.role] }} · {{ wb.engine(a.engine).name }}
+                    </span>
+                  </span>
+                  @if (wb.currentTask(a.id)) {
+                    <span class="dot text-ok" [title]="z.state.running"></span>
+                  } @else if (wb.engine(a.engine).status !== 'ready') {
+                    <span class="text-xs text-bad">
+                      {{ z.engineStatus[wb.engine(a.engine).status] }}
+                    </span>
+                  }
+                </a>
+              </li>
+            }
+          </ul>
+        } @empty {
+          <p class="py-10 text-center text-sm text-dim">{{ t.empty }}</p>
+        }
+      </div>
+    </div>
+
+    @if (form(); as f) {
+      <section class="flex min-h-0 flex-col">
+        <div class="flex flex-none items-center gap-4 px-6 pt-5">
+          <q-face [shape]="f.shape" [color]="f.color" size="3.4rem" [tile]="true" [live]="true" />
+          <div class="min-w-0">
+            <h2 class="truncate text-xl font-semibold">{{ f.name || t.create }}</h2>
+            @if (wb.currentTask(f.id); as k) {
+              <a [routerLink]="['/tasks', k.id]" class="text-sm text-ok hover:underline">
+                {{ t.working(k.title) }}
+              </a>
+            } @else {
+              <span class="text-sm text-dim">{{ t.standby }}</span>
+            }
+          </div>
+          <div class="ml-auto flex items-center gap-3">
+            @if (dirty() && !isNew()) {
+              <span class="text-sm text-you">{{ t.unsaved }}</span>
+            }
+            @if (view() === 'config') {
+              <button
+                type="button"
+                class="btn btn-primary px-5"
+                [disabled]="!dirty() && !isNew()"
+                (click)="save()"
+              >
+                {{ z.common.save }}
+              </button>
+            }
+          </div>
+        </div>
+        <div class="flex flex-none gap-6 border-b border-line px-6 pt-2" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="tab"
+            [attr.aria-selected]="view() === 'config'"
+            (click)="view.set('config')"
+          >
+            {{ t.config }}
+          </button>
+          @if (!isNew()) {
+            <button
+              type="button"
+              role="tab"
+              class="tab"
+              [attr.aria-selected]="view() === 'chat'"
+              (click)="view.set('chat')"
+            >
+              {{ t.chat }}
+            </button>
+          }
+        </div>
+        @if (view() === 'chat' && saved()) {
+          <q-chat class="min-h-0 flex-1" [agent]="saved()!" />
+        } @else {
+          <div
+            class="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-6 gap-y-5 overflow-y-auto p-6"
+          >
+            <div>
+              <label class="label" for="a-name">{{ t.name }}</label>
+              <input
+                #n
+                id="a-name"
+                class="field"
+                [value]="f.name"
+                (input)="set({ name: n.value })"
+                [attr.aria-invalid]="tried() && !f.name.trim()"
+              />
+              @if (tried() && !f.name.trim()) {
+                <p class="mt-1 text-xs text-bad" role="alert">{{ t.nameNeed }}</p>
+              }
+            </div>
+            <div>
+              <label class="label" for="a-motto">{{ t.motto }}</label>
+              <input
+                #mo
+                id="a-motto"
+                class="field"
+                [value]="f.motto"
+                (input)="set({ motto: mo.value })"
+              />
+            </div>
+            <div>
+              <label class="label" for="a-role">{{ t.role }}</label>
+              <q-select
+                inputId="a-role"
+                [options]="roleOptions()"
+                [value]="f.role"
+                [disabled]="f.role === 'lead'"
+                (valueChange)="set({ role: $event })"
+              />
+            </div>
+            <div>
+              <label class="label" for="a-group">{{ t.group }}</label>
+              <q-select
+                inputId="a-group"
+                [options]="groupOptions()"
+                [value]="f.groupId ?? ''"
+                [disabled]="f.role === 'lead'"
+                (valueChange)="set({ groupId: $event || null })"
+              />
+              @if (f.role === 'lead') {
+                <p class="mt-1 text-xs text-dim">{{ t.isLead }}</p>
+              }
+            </div>
+            <div>
+              <label class="label" for="a-engine">{{ t.engine }}</label>
+              <q-select
+                inputId="a-engine"
+                [options]="engineOptions()"
+                [value]="f.engine"
+                (valueChange)="set({ engine: $event })"
+              />
+              @if (lacks(); as l) {
+                <p class="mt-1.5 text-xs text-you" role="status">
+                  {{ t.lacks(wb.engine(f.engine).name, l) }}
+                </p>
+              }
+            </div>
+            <div>
+              <label class="label" for="a-model">{{ t.model }}</label>
+              <input
+                #md
+                id="a-model"
+                class="field"
+                [value]="f.model"
+                (input)="set({ model: md.value })"
+              />
+            </div>
+            <div class="col-span-2">
+              <label class="label" for="a-ins">{{ t.instructions }}</label>
+              <textarea
+                #is
+                id="a-ins"
+                class="field min-h-24 leading-relaxed"
+                [value]="f.instructions"
+                (input)="set({ instructions: is.value })"
+              ></textarea>
+            </div>
+            <fieldset>
+              <legend class="label">{{ t.skills }}</legend>
+              <div class="flex flex-wrap gap-2">
+                @for (c of caps('skill'); track c.name) {
+                  <button
+                    type="button"
+                    class="chip px-2.5 py-1.5"
+                    [attr.aria-pressed]="f.skills.includes(c.name)"
+                    [class.opacity-45]="!c.engines.includes(f.engine)"
+                    [class.bg-ok-bg]="f.skills.includes(c.name)"
+                    [class.text-ok]="f.skills.includes(c.name)"
+                    (click)="toggle('skills', c.name)"
+                  >
+                    @if (f.skills.includes(c.name)) {
+                      <q-icon name="check" size="0.85rem" />
+                    }
+                    {{ c.name }}
+                  </button>
+                }
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend class="label">{{ t.mcp }}</legend>
+              <div class="flex flex-wrap gap-2">
+                @for (c of caps('mcp'); track c.name) {
+                  <button
+                    type="button"
+                    class="chip px-2.5 py-1.5"
+                    [attr.aria-pressed]="f.mcp.includes(c.name)"
+                    [class.opacity-45]="!c.engines.includes(f.engine)"
+                    [class.bg-ok-bg]="f.mcp.includes(c.name)"
+                    [class.text-ok]="f.mcp.includes(c.name)"
+                    (click)="toggle('mcp', c.name)"
+                  >
+                    @if (f.mcp.includes(c.name)) {
+                      <q-icon name="check" size="0.85rem" />
+                    }
+                    {{ c.name }}
+                  </button>
+                }
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend class="label">{{ t.permission }}</legend>
+              <q-radios
+                [label]="t.permission"
+                [options]="permissions"
+                [value]="f.permission"
+                (valueChange)="set({ permission: $event })"
+              />
+              <p class="mt-2 text-xs text-dim">{{ t.permissionNote }}</p>
+            </fieldset>
+            <fieldset>
+              <legend class="label">{{ t.look }}</legend>
+              <div class="flex flex-wrap gap-2">
+                @for (s of shapes; track s) {
+                  <button
+                    type="button"
+                    class="rounded-xl border p-1"
+                    [style.border-color]="s === f.shape ? '#f2f2ef' : 'transparent'"
+                    [attr.aria-pressed]="s === f.shape"
+                    [attr.aria-label]="t.look + ' ' + $index"
+                    (click)="set({ shape: s })"
+                  >
+                    <q-face [shape]="s" [color]="f.color" size="2rem" />
+                  </button>
+                }
+              </div>
+              <div class="mt-2 flex flex-wrap gap-2.5">
+                @for (c of colors; track c) {
+                  <button
+                    type="button"
+                    class="size-7 rounded-full border-2"
+                    [style.background]="c"
+                    [style.border-color]="c === f.color ? '#f2f2ef' : 'transparent'"
+                    [attr.aria-pressed]="c === f.color"
+                    [attr.aria-label]="t.color + ' ' + $index"
+                    (click)="set({ color: c })"
+                  ></button>
+                }
+              </div>
+            </fieldset>
+          </div>
+        }
+      </section>
+    } @else {
+      <p class="grid place-items-center text-sm text-dim">{{ t.pick }}</p>
+    }
+  </div>
+</div>

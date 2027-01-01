@@ -1,0 +1,11 @@
+<input
+  #i
+  type="number"
+  inputmode="numeric"
+  class="field text-center tabular-nums"
+  [id]="inputId()"
+  [min]="min()"
+  [max]="max()"
+  [value]="value()"
+  (change)="commit(i)"
+/>

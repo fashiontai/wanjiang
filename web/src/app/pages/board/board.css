@@ -1,0 +1,13 @@
+:host {
+  display: block;
+  height: 100%;
+  background: var(--color-panel);
+  view-transition-name: group-panel;
+}
+.review li + li {
+  margin-top: -2.35rem;
+}
+.review li:hover,
+.review li:focus-within {
+  z-index: 5;
+}

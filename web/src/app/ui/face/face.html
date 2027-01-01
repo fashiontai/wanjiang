@@ -1,0 +1,8 @@
+<svg viewBox="0 0 40 40" [style.width.%]="tile() ? 64 : 100" [style.height.%]="tile() ? 64 : 100">
+  <path [attr.d]="shapes[shape()]" [attr.fill]="color()" />
+  <rect x="8.5" y="15" width="23" height="10" rx="5" fill="#10120f" />
+  <g [class.lens]="live()">
+    <circle cx="15" cy="20" r="2.4" fill="#fff" />
+    <circle cx="25" cy="20" r="2.4" fill="#fff" />
+  </g>
+</svg>

@@ -1,0 +1,24 @@
+<q-sheet [heading]="t.rejectTitle">
+  <label class="label" for="reason">{{ t.rejectLabel }}</label>
+  <textarea
+    #r
+    id="reason"
+    class="field min-h-24"
+    [placeholder]="t.rejectPlaceholder"
+    (input)="text.set(r.value)"
+    [attr.aria-invalid]="tried() && !text().trim()"
+    aria-describedby="reason-need"
+  ></textarea>
+  <p
+    id="reason-need"
+    class="mt-2 text-xs"
+    [class.text-bad]="tried() && !text().trim()"
+    [class.text-dim]="!tried() || text().trim()"
+  >
+    {{ t.rejectNeed }}
+  </p>
+  <div foot class="ml-auto flex gap-2">
+    <button class="btn" type="button" (click)="ref.close()">{{ c.cancel }}</button>
+    <button class="btn btn-bad" type="button" (click)="submit()">{{ t.rejectYes }}</button>
+  </div>
+</q-sheet>

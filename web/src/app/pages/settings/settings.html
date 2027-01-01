@@ -1,0 +1,66 @@
+<div class="page">
+  <header class="page-head">
+    <h1 class="text-xl font-semibold">{{ t.title }}</h1>
+  </header>
+  <div class="min-h-0 flex-1 overflow-y-auto p-5">
+    <h2 class="font-semibold">{{ t.engines }}</h2>
+    <p class="mt-1 mb-3 text-sm text-dim">{{ t.enginesNote }}</p>
+    <div class="grid grid-cols-3 gap-4">
+      @for (e of wb.state().engines; track e.id) {
+        <section class="card p-5">
+          <h3 class="flex items-center text-lg font-semibold">
+            {{ e.name }}
+            <span
+              class="dot ml-auto text-sm font-normal"
+              [class.text-ok]="e.status === 'ready'"
+              [class.text-bad]="e.status !== 'ready'"
+            >
+              {{ z.engineStatus[e.status] }}
+            </span>
+          </h3>
+          <dl class="mt-3 grid grid-cols-[5rem_1fr] gap-y-2 text-sm [&_dt]:text-dim">
+            <dt>{{ t.via }}</dt>
+            <dd>{{ e.via }}</dd>
+            <dt>{{ t.version }}</dt>
+            <dd>{{ e.version }}</dd>
+          </dl>
+          <label class="label mt-4" [attr.for]="'cmd-' + e.id">{{ t.command }}</label>
+          <input
+            #c
+            [id]="'cmd-' + e.id"
+            class="field font-mono"
+            [value]="e.command"
+            (change)="command(e.id, c.value)"
+          />
+          <p class="mt-1.5 text-xs text-dim">{{ t.commandNote }}</p>
+          <label class="label mt-4" [attr.for]="'st-' + e.id">{{ t.demoStatus }}</label>
+          <q-select
+            [inputId]="'st-' + e.id"
+            [options]="statuses"
+            [value]="e.status"
+            (valueChange)="wb.setEngine(e.id, { status: $event })"
+          />
+          <p class="mt-3 text-sm text-dim">{{ t.usedBy(used(e.id)) }}</p>
+        </section>
+      }
+    </div>
+    <h2 class="mt-8 font-semibold">{{ t.run }}</h2>
+    <div class="card mt-3 flex items-center gap-4 p-5 text-sm">
+      <label for="limit">{{ t.limit }}</label>
+      <q-number
+        class="w-20"
+        inputId="limit"
+        [max]="20"
+        [value]="wb.state().limit"
+        (valueChange)="limit($event)"
+      />
+      <span>{{ t.limitUnit }}</span>
+      <span class="text-dim">{{ t.limitNote }}</span>
+    </div>
+    <h2 class="mt-8 font-semibold">{{ t.data }}</h2>
+    <div class="card mt-3 flex items-center gap-4 p-5 text-sm">
+      <span class="text-dim">{{ t.dataNote }}</span>
+      <button type="button" class="btn ml-auto" (click)="reset()">{{ z.common.reset }}</button>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,15 @@
+.wall {
+  background:
+    radial-gradient(120% 90% at 20% 110%, #c9875a 0, transparent 55%),
+    radial-gradient(120% 100% at 90% 120%, #5d4a80 0, transparent 60%),
+    linear-gradient(#274b6e, #6d83a0 65%, #b98f7d);
+}
+.wall.night {
+  background:
+    radial-gradient(100% 80% at 15% 115%, #5b3f86 0, transparent 60%),
+    linear-gradient(#12153a, #2a2557);
+}
+.wall.off {
+  background: #1c1c1c;
+  border: 1px dashed #ffffff1f;
+}

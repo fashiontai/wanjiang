@@ -1,0 +1,31 @@
+:host {
+  display: block;
+  height: 100%;
+  overflow-y: auto;
+  background: radial-gradient(#ffffff12 1px, transparent 1px) 0 0 / 2.2rem 2.2rem;
+}
+.line {
+  background: #ffffff2b;
+}
+.spark {
+  animation: run 3.6s cubic-bezier(0.5, 0.1, 0.4, 1) infinite both;
+}
+@keyframes run {
+  0% {
+    left: 50%;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    left: var(--x);
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    left: var(--x);
+    opacity: 0;
+    transform: translateY(1.1rem);
+  }
+}

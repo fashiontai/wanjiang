@@ -1,0 +1,150 @@
+<div class="page">
+  <header class="page-head">
+    <h1 class="text-xl font-semibold">{{ t.title }}</h1>
+    <span class="text-sm text-dim">{{ t.count(list().length) }}</span>
+    <button
+      type="button"
+      class="btn ml-auto"
+      [disabled]="!deliveries().length"
+      (click)="ui.approveMany(deliveries())"
+    >
+      {{ t.batch }}
+    </button>
+  </header>
+  @if (list().length) {
+    <div class="grid min-h-0 flex-1 grid-cols-[22rem_minmax(0,1fr)]">
+      <ul class="min-h-0 overflow-y-auto border-r border-line p-3" [attr.aria-label]="t.list">
+        @for (a of list(); track a.id) {
+          <li>
+            <a
+              routerLink="/approvals"
+              [queryParams]="{ id: a.id }"
+              replaceUrl
+              [attr.aria-current]="a.id === current()?.id"
+              class="mb-1.5 block rounded-xl border px-3.5 py-3 text-sm transition-colors {{
+                a.id === current()?.id
+                  ? 'border-you-line bg-you-bg'
+                  : 'border-transparent hover:bg-white/5'
+              }}"
+            >
+              <span class="flex items-center gap-2 text-xs">
+                <span class="text-you">{{ z.approvalKind[a.kind] }}</span>
+                @if (a.risk === 'high') {
+                  <span class="text-bad">{{ z.risk.high }}</span>
+                }
+                <span class="ml-auto text-faint tabular-nums">{{ clock(a.requestedAt) }}</span>
+              </span>
+              <b class="mt-1 block truncate text-base font-semibold">{{ a.title }}</b>
+              <span class="text-dim">
+                {{ wb.group(a.groupId)?.name }}
+                @if (wb.blocker(a); as b) {
+                  ·
+                  <span class="text-you">{{ z.blocker[b] }}</span>
+                }
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+      @if (current(); as a) {
+        <section class="flex min-h-0 flex-col">
+          <div class="flex flex-none items-center gap-3 border-b border-line px-5 py-3">
+            <div class="min-w-0">
+              <h2 class="truncate text-lg font-semibold">{{ a.title }}</h2>
+              <p class="text-sm text-dim">
+                {{ z.approvalKind[a.kind] }}
+                @if (a.commit) {
+                  ·
+                  <span class="font-mono">{{ z.task.requestedCommit(a.commit) }}</span>
+                }
+                @if (task(); as k) {
+                  · {{ t.changed(k.changes.length) }}
+                }
+              </p>
+            </div>
+            <div class="ml-auto flex flex-none gap-2">
+              @if (task(); as k) {
+                <a class="btn btn-ghost" [routerLink]="['/tasks', k.id]">{{ t.openTask }}</a>
+              }
+              <button
+                type="button"
+                class="btn btn-bad"
+                [disabled]="task()?.state === 'collecting'"
+                (click)="reject()"
+              >
+                {{ a.kind === 'plan' ? t.dropPlan : z.task.reject }}
+              </button>
+              @if (a.kind === 'plan') {
+                <button type="button" class="btn btn-primary" (click)="ui.reviewPlan(a.id)">
+                  {{ t.openPlan }}
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  [disabled]="!!wb.blocker(a)"
+                  (click)="approve()"
+                >
+                  <q-icon name="check" size="1rem" />
+                  {{ a.kind === 'danger' ? z.task.approveDanger : z.task.approve }}
+                </button>
+              }
+            </div>
+          </div>
+          <div class="min-h-0 flex-1 overflow-y-auto p-5">
+            @switch (a.kind) {
+              @case ('plan') {
+                <p class="mb-3 text-sm text-dim">{{ t.planText }}</p>
+                <ol class="grid gap-2">
+                  @for (x of a.plan!.items; track x.id; let i = $index) {
+                    <li class="card flex items-center gap-4 px-4 py-3 text-sm">
+                      <b class="text-dim">{{ i + 1 }}</b>
+                      <span>
+                        <b class="block text-base font-semibold">{{ x.title }}</b>
+                        <span class="text-dim">{{ x.acceptance }}</span>
+                      </span>
+                      @if (wb.agent(x.assigneeId); as w) {
+                        <span class="ml-auto flex items-center gap-2">
+                          <q-face [shape]="w.shape" [color]="w.color" size="1.4rem" />
+                          {{ w.name }}
+                        </span>
+                      }
+                    </li>
+                  }
+                </ol>
+              }
+              @case ('danger') {
+                <div class="card max-w-3xl p-5">
+                  <p>{{ a.detail }}</p>
+                  <h3 class="label mt-4">{{ t.command }}</h3>
+                  <code class="block rounded-lg bg-black/40 px-4 py-3 font-mono text-sm">
+                    {{ a.command }}
+                  </code>
+                </div>
+              }
+              @default {
+                @if (task(); as k) {
+                  <q-evidence [task]="k" />
+                  <h3 class="mt-6 mb-3 font-semibold">{{ z.task.tabs.changes }}</h3>
+                  <div class="grid gap-3">
+                    @for (f of k.changes; track f.path) {
+                      <q-diff [file]="f" />
+                    }
+                  </div>
+                }
+              }
+            }
+          </div>
+        </section>
+      }
+    </div>
+  } @else {
+    <div class="grid flex-1 place-content-center justify-items-center gap-2">
+      <span class="mb-2 grid size-14 place-items-center rounded-full bg-ok-bg text-ok">
+        <q-icon name="check" size="1.6rem" />
+      </span>
+      <b class="text-lg font-semibold">{{ t.empty }}</b>
+      <p class="text-sm text-dim">{{ t.emptyText }}</p>
+    </div>
+  }
+</div>

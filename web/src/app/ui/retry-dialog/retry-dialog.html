@@ -1,0 +1,17 @@
+<q-sheet [heading]="t.retryTitle">
+  <p class="mb-3 text-sm text-dim">{{ t.retryText }}</p>
+  <div class="grid gap-2">
+    <button
+      type="button"
+      class="card p-4 text-left hover:border-edge"
+      (click)="ref.close('continue')"
+    >
+      <b class="text-sm font-semibold">{{ t.retryContinue }}</b>
+      <span class="mt-1 block text-sm text-dim">{{ t.retryContinueText }}</span>
+    </button>
+    <button type="button" class="card p-4 text-left hover:border-edge" (click)="ref.close('fresh')">
+      <b class="text-sm font-semibold">{{ t.retryFresh }}</b>
+      <span class="mt-1 block text-sm text-dim">{{ t.retryFreshText }}</span>
+    </button>
+  </div>
+</q-sheet>

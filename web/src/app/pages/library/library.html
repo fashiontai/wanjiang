@@ -1,0 +1,75 @@
+<div class="page">
+  <header class="page-head">
+    <h1 class="text-xl font-semibold">{{ t.title }}</h1>
+    <p class="text-sm text-dim">{{ t.note }}</p>
+    <input
+      #q
+      type="search"
+      class="field ml-auto w-64"
+      [placeholder]="t.search"
+      [attr.aria-label]="t.search"
+      (input)="query.set(q.value)"
+    />
+  </header>
+  <div class="flex flex-none gap-6 border-b border-line px-5" role="tablist">
+    @for (k of kinds; track k) {
+      <button
+        type="button"
+        role="tab"
+        class="tab"
+        [attr.aria-selected]="k === kind()"
+        (click)="kind.set(k)"
+      >
+        {{ t[k] }}
+        <span class="ml-1.5 text-xs text-faint">{{ count(k) }}</span>
+      </button>
+    }
+  </div>
+  <div class="min-h-0 flex-1 overflow-y-auto p-5">
+    <table
+      class="w-full text-left text-sm [&_td]:border-t [&_td]:border-line [&_td]:px-3 [&_td]:py-3 [&_th]:px-3 [&_th]:pb-2 [&_th]:font-normal [&_th]:text-dim"
+    >
+      <thead>
+        <tr>
+          <th>{{ t.name }}</th>
+          <th>{{ t.about }}</th>
+          <th>{{ t.source }}</th>
+          <th>{{ t.engines }}</th>
+          <th>{{ t.usedBy }}</th>
+          <th>{{ t.status }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of list(); track c.name) {
+          <tr class="hover:bg-white/3">
+            <td class="font-mono font-medium">{{ c.name }}</td>
+            <td class="text-dim">{{ c.note }}</td>
+            <td>{{ c.source }}</td>
+            <td>
+              <span class="flex flex-wrap gap-1.5">
+                @for (e of c.engines; track e) {
+                  <span class="chip">{{ wb.engine(e).name }}</span>
+                }
+              </span>
+            </td>
+            <td class="text-dim">{{ users(c) }}</td>
+            <td>
+              <span
+                class="dot whitespace-nowrap"
+                [class.text-ok]="c.status === 'ok'"
+                [class.text-bad]="c.status === 'offline'"
+                [class.text-you]="c.status === 'ignored'"
+              >
+                {{ t.st[c.status] }}
+              </span>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="6" class="py-12 text-center text-dim">{{ t.empty }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

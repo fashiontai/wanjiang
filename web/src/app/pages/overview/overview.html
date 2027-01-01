@@ -1,0 +1,321 @@
+<div
+  class="flex min-h-full flex-col px-6 pt-3 pb-5"
+  [style.min-width.rem]="max(64, cols().length > 5 ? cols().length * 17 : 0)"
+>
+  <header class="flex flex-none items-center gap-3">
+    <h1 class="text-base font-semibold">{{ t.title }}</h1>
+    <p class="text-sm text-dim">
+      {{ t.counts(leads(), s().agents.length, s().groups.length, s().projects.length) }}
+    </p>
+    @if (full()) {
+      <button type="button" class="btn btn-ghost" (click)="ui.editGroup()">
+        <q-icon name="plus" size="1rem" />
+        {{ t.newGroup }}
+      </button>
+    }
+    @if (wb.pending().length; as n) {
+      <a
+        routerLink="/approvals"
+        class="dot ml-auto rounded-lg border border-you-line bg-you-bg px-4 py-1.5 text-sm text-you transition-colors hover:bg-[#33241a]"
+      >
+        {{ t.waiting(n) }}
+      </a>
+    } @else {
+      <span
+        class="ml-auto flex items-center gap-1.5 rounded-lg border border-ok-line bg-ok-bg px-4 py-1.5 text-sm text-ok"
+      >
+        <q-icon name="check" size="1rem" />
+        {{ t.allDone }}
+      </span>
+    }
+  </header>
+
+  <section class="mt-2 grid flex-none grid-cols-[1fr_24rem_1fr] items-end gap-8">
+    <dl class="flex gap-9 self-center">
+      @for (x of stats(); track x.label) {
+        <div>
+          <dd
+            class="text-[2.9rem] leading-none font-semibold tracking-tight tabular-nums {{
+              x.tone
+            }}"
+          >
+            {{ x.value }}
+          </dd>
+          <dt class="mt-2 text-sm whitespace-nowrap text-dim">{{ x.label }}</dt>
+        </div>
+      }
+    </dl>
+    <a
+      routerLink="/approvals"
+      class="card block p-4 shadow-xl shadow-black/30 transition-colors hover:border-edge"
+    >
+      <span class="flex items-center gap-4">
+        <span
+          class="grid size-[4.6rem] flex-none place-items-center rounded-full border-2 border-ink bg-[#33312c] text-3xl font-semibold"
+        >
+          {{ t.you }}
+        </span>
+        <span>
+          <b class="block text-2xl font-semibold">{{ t.you }}</b>
+          <span class="text-sm text-dim">{{ t.youRole }}</span>
+        </span>
+      </span>
+      @if (wb.pending().length; as n) {
+        <span class="dot mt-3 flex text-sm text-you">{{ t.youAsk(n) }}</span>
+      } @else {
+        <span class="mt-3 flex items-center gap-1.5 text-sm text-ok">
+          <q-icon name="check" size="1rem" />
+          {{ t.youClear }}
+        </span>
+      }
+    </a>
+    <figure class="min-w-0" [attr.aria-label]="t.chart">
+      <figcaption class="mb-1 text-right text-xs text-faint">
+        {{ t.chart }} · {{ t.trend }}
+      </figcaption>
+      <div class="flex h-[8.2rem] items-end justify-end gap-3">
+        @for (b of bars(); track b.label) {
+          <div class="flex h-full w-16 flex-col items-center justify-end gap-1 text-xs">
+            <span class="tabular-nums" [class.font-bold]="b.today" [class.text-dim]="!b.today">
+              {{ b.value }}
+            </span>
+            <span
+              class="w-full rounded-md transition-[height] duration-500"
+              [style.height.%]="b.h"
+              [class.bg-brand]="b.today"
+              [class.bg-brand-dim]="!b.today"
+            ></span>
+            <span class="text-faint">{{ b.label }}</span>
+          </div>
+        }
+      </div>
+    </figure>
+  </section>
+
+  <section class="grid flex-1">
+    <div
+      class="relative grid gap-x-6"
+      [style.grid-template-columns]="'repeat(' + cols().length + ', minmax(0, 1fr))'"
+      style="grid-template-rows: 2.1rem auto 1.5rem minmax(15rem, 1fr) 1.5rem auto"
+    >
+      <div
+        class="pointer-events-none absolute top-0 h-[2.1rem]"
+        aria-hidden="true"
+        style="left: 0; right: 0"
+      >
+        <span class="line absolute top-0 left-1/2 h-4 w-px"></span>
+        <span
+          class="line absolute top-4 h-px"
+          [style.left]="center(0)"
+          [style.right]="center(0)"
+        ></span>
+        @for (c of cols(); track c.key; let i = $index) {
+          @if (c.group && wb.workingIn(c.group.id)) {
+            <span
+              class="spark absolute top-[0.86rem] size-[0.42rem] -translate-x-1/2 rounded-full"
+              [style.--x]="center(i)"
+              [style.background]="c.lead?.color"
+              [style.box-shadow]="'0 0 10px ' + c.lead?.color"
+              [style.animation-delay.s]="i * 0.7"
+            ></span>
+          }
+        }
+      </div>
+
+      @for (c of cols(); track c.key; let i = $index) {
+        <span
+          class="line justify-self-center"
+          aria-hidden="true"
+          style="width: 1px; margin-top: 1rem"
+          [style.grid-area]="'1 / ' + (i + 1)"
+        ></span>
+
+        @if (c.lead; as lead) {
+          <a
+            [routerLink]="['/agents', lead.id]"
+            class="card block min-w-0 p-3.5 transition-colors hover:border-edge"
+            [style.grid-area]="'2 / ' + (i + 1)"
+          >
+            <span class="flex items-center gap-3">
+              <q-face
+                [shape]="lead.shape"
+                [color]="lead.color"
+                size="3.2rem"
+                [tile]="true"
+                [live]="true"
+              />
+              <span class="min-w-0">
+                <b class="block truncate text-lg leading-snug font-semibold">{{ lead.name }}</b>
+                <span class="block truncate text-sm text-dim">{{ lead.motto }}</span>
+              </span>
+            </span>
+            @if (c.group; as g) {
+              <span class="mt-3 flex items-center gap-2 text-sm">
+                <span class="flex gap-1 rounded-md bg-white/6 px-1.5 py-1">
+                  @for (a of wb.members(g.id).slice(1, 3); track a.id) {
+                    <q-face [shape]="a.shape" [color]="a.color" size="1.15rem" />
+                  }
+                </span>
+                {{ t.agents(wb.members(g.id).length) }}
+                <span
+                  class="dot ml-auto"
+                  [class.text-ok]="wb.workingIn(g.id)"
+                  [class.text-faint]="!wb.workingIn(g.id)"
+                  [title]="t.working(wb.workingIn(g.id))"
+                >
+                  {{ wb.workingIn(g.id) }}
+                </span>
+                @if (wb.pendingOf(g.id).length; as n) {
+                  <span class="dot text-you" [title]="t.waitingShort(n)">{{ n }}</span>
+                }
+              </span>
+            } @else {
+              <span class="dot mt-3 flex py-1 text-sm text-dim">{{ t.standby }}</span>
+            }
+            <span
+              class="mt-2.5 flex items-center gap-2 border-t border-line pt-2.5 text-sm text-dim"
+            >
+              @if (c.recent[0]; as r) {
+                <q-face
+                  [shape]="wb.agent(r.assigneeId)!.shape"
+                  [color]="wb.agent(r.assigneeId)!.color"
+                  size="1.15rem"
+                />
+                <span class="truncate">{{ r.activity }}</span>
+              } @else {
+                <span class="truncate">{{ t.idle }}</span>
+              }
+            </span>
+          </a>
+        } @else {
+          <div
+            class="grid place-items-center rounded-xl border border-dashed border-edge p-4 text-center text-sm text-faint"
+            [style.grid-area]="'2 / ' + (i + 1)"
+          >
+            {{ t.autoLead }}
+          </div>
+        }
+        <span
+          class="line justify-self-center"
+          aria-hidden="true"
+          style="width: 1px"
+          [style.grid-area]="'3 / ' + (i + 1)"
+        ></span>
+
+        @if (c.group; as g) {
+          <a
+            [href]="'/groups/' + g.id"
+            (click)="ui.zoom($event, g.id, '/groups/' + g.id)"
+            [style.view-transition-name]="ui.morph() === g.id ? 'group-panel' : null"
+            [style.grid-area]="'4 / ' + (i + 1)"
+            class="group card flex min-w-0 flex-col p-3.5 transition-[border-color,box-shadow] hover:border-white/40"
+            [class.fresh]="g.fresh"
+            [style.border-color]="g.fresh ? '#4f9c73' : null"
+            [style.box-shadow]="g.fresh ? '0 0 1.6rem #3c7a5855' : null"
+          >
+            <span class="flex items-start gap-3">
+              <span class="grid size-10 flex-none place-items-center rounded-lg bg-white/7">
+                <q-icon name="map" size="1.2rem" />
+              </span>
+              <span class="min-w-0">
+                <b class="block truncate text-lg leading-snug font-semibold">{{ g.name }}</b>
+                <span class="text-sm text-dim">{{ t.groupLine(wb.members(g.id).length) }}</span>
+              </span>
+              <q-icon
+                name="out"
+                size="1rem"
+                class="ml-auto text-dim transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              />
+            </span>
+            <span class="mt-4 flex flex-wrap gap-2">
+              @for (a of wb.members(g.id); track a.id) {
+                <q-face
+                  [shape]="a.shape"
+                  [color]="a.color"
+                  size="2rem"
+                  [tile]="true"
+                  [live]="!!wb.currentTask(a.id)"
+                />
+              }
+            </span>
+            <span class="mt-auto flex flex-wrap gap-x-4 pt-4 text-sm">
+              <span
+                class="dot"
+                [class.text-ok]="wb.workingIn(g.id)"
+                [class.text-faint]="!wb.workingIn(g.id)"
+              >
+                {{ t.working(wb.workingIn(g.id)) }}
+              </span>
+              @if (wb.pendingOf(g.id).length; as n) {
+                <span class="dot text-you">{{ t.waitingShort(n) }}</span>
+              }
+            </span>
+            <span
+              class="mt-2.5 flex items-center gap-2 border-t border-line pt-2.5 text-sm text-dim"
+            >
+              @if (c.recent[1] ?? c.recent[0]; as r) {
+                <q-face
+                  [shape]="wb.agent(r.assigneeId)!.shape"
+                  [color]="wb.agent(r.assigneeId)!.color"
+                  size="1.15rem"
+                />
+                <span class="truncate">{{ r.title }}</span>
+              } @else {
+                <span class="truncate">{{ t.idle }}</span>
+              }
+            </span>
+            <span class="mt-1.5 text-sm">
+              <b class="font-semibold tabular-nums">{{ doneIn(g.id) }}</b>
+              {{ t.todayDone }}
+            </span>
+          </a>
+        } @else {
+          <button
+            type="button"
+            (click)="ui.editGroup()"
+            [style.grid-area]="'4 / ' + (i + 1)"
+            class="group grid place-content-center justify-items-center gap-1 rounded-xl border border-dashed border-edge transition-colors hover:border-white/60 hover:bg-white/3"
+          >
+            <span
+              class="mb-3 grid size-14 place-items-center rounded-xl bg-white/8 transition-colors group-hover:bg-white/14"
+            >
+              <q-icon name="plus" size="1.5rem" />
+            </span>
+            <b class="text-lg font-semibold">{{ t.newGroup }}</b>
+            <span class="text-sm text-dim">{{ t.newGroupAsk }}</span>
+          </button>
+        }
+
+        @if (c.project; as p) {
+          <span
+            class="line justify-self-center"
+            aria-hidden="true"
+            style="width: 1px"
+            [style.grid-area]="'5 / ' + (i + 1)"
+          ></span>
+          <a
+            routerLink="/worktrees"
+            [queryParams]="{ project: p.id }"
+            [style.grid-area]="'6 / ' + (i + 1)"
+            class="block min-w-0 rounded-xl border border-repo-line bg-repo p-3.5 transition-colors hover:border-[#6a5636]"
+          >
+            <span class="flex items-center gap-3">
+              <span
+                class="grid size-[3.2rem] flex-none place-items-center rounded-xl bg-[#4a3728] text-[#f3e3cf]"
+              >
+                <q-icon name="repo" size="1.6rem" />
+              </span>
+              <span class="min-w-0">
+                <b class="block truncate font-semibold">{{ p.name }}</b>
+                <span class="text-sm text-[#c5a67e]">{{ t.local }} · {{ p.branch }}</span>
+              </span>
+            </span>
+            <span class="dot mt-3 flex border-t border-[#5a4733] pt-2.5 text-sm">
+              <span class="truncate">{{ p.note }}</span>
+            </span>
+          </a>
+        }
+      }
+    </div>
+  </section>
+</div>

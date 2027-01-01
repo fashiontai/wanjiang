@@ -1,0 +1,142 @@
+<q-sheet [heading]="plan() ? t.plan : t.title">
+  @if (plan(); as p) {
+    <p class="text-lg font-semibold">{{ p.goal }}</p>
+    <p class="mt-1 text-sm text-dim">{{ t.planNote }} {{ t.demoNote }}</p>
+    <ol class="mt-4 grid gap-2.5">
+      @for (x of p.items; track x.id; let i = $index) {
+        <li class="card grid grid-cols-[2rem_1fr_auto] gap-x-2 p-3.5">
+          <b class="pt-1.5 text-dim tabular-nums">{{ i + 1 }}</b>
+          <div class="grid gap-2.5">
+            <input
+              #ti
+              class="field font-semibold"
+              [value]="x.title"
+              (input)="edit(i, { title: ti.value })"
+              [attr.aria-label]="t.item + (i + 1)"
+              [attr.aria-invalid]="tried() && !x.title.trim()"
+            />
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <span class="label">{{ t.who }}</span>
+                <span class="flex items-center gap-2">
+                  @if (wb.agent(x.assigneeId); as a) {
+                    <q-face [shape]="a.shape" [color]="a.color" size="1.6rem" />
+                  }
+                  <q-select
+                    class="flex-1"
+                    [label]="t.who"
+                    [options]="crew()"
+                    [value]="x.assigneeId"
+                    (valueChange)="edit(i, { assigneeId: $event })"
+                  />
+                </span>
+              </div>
+              <div>
+                <span class="label">{{ t.dep }}</span>
+                <q-select
+                  [label]="t.dep"
+                  [disabled]="i === 0"
+                  [options]="deps()[i]"
+                  [value]="x.deps[0] ?? ''"
+                  (valueChange)="edit(i, { deps: $event ? [$event] : [] })"
+                />
+              </div>
+              <label>
+                <span class="label">{{ t.accept }}</span>
+                <input
+                  #ac
+                  class="field"
+                  [value]="x.acceptance"
+                  (input)="edit(i, { acceptance: ac.value })"
+                  [attr.aria-invalid]="tried() && !x.acceptance.trim()"
+                />
+              </label>
+              <label>
+                <span class="label">{{ t.scope }}</span>
+                <input
+                  #sc
+                  class="field font-mono"
+                  [value]="x.scope"
+                  (input)="edit(i, { scope: sc.value })"
+                />
+              </label>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="btn btn-ghost self-start px-2"
+            [disabled]="p.items.length === 1"
+            (click)="drop(i)"
+            [attr.aria-label]="z.common.remove + x.title"
+          >
+            <q-icon name="close" size="1rem" />
+          </button>
+        </li>
+      }
+    </ol>
+    <button type="button" class="btn btn-ghost mt-2" (click)="add()">
+      <q-icon name="plus" size="1rem" />
+      {{ t.addItem }}
+    </button>
+  } @else {
+    <form id="ask" class="grid gap-4" (submit)="draft($event)">
+      <div>
+        <label class="label" for="goal">{{ t.goal }}</label>
+        <textarea
+          #g
+          id="goal"
+          class="field min-h-28 text-base"
+          cdkFocusInitial
+          [value]="goal()"
+          (input)="goal.set(g.value)"
+          (keydown.meta.enter)="draft($event)"
+          (keydown.control.enter)="draft($event)"
+          [placeholder]="t.goalPlaceholder"
+        ></textarea>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="label" for="grp">{{ t.group }}</label>
+          <q-select
+            inputId="grp"
+            [options]="groups()"
+            [value]="groupId()"
+            (valueChange)="pickGroup($event)"
+          />
+        </div>
+        <div>
+          <label class="label" for="prj">{{ t.project }}</label>
+          <q-select
+            inputId="prj"
+            [options]="projects()"
+            [value]="projectId()"
+            (valueChange)="projectId.set($event)"
+          />
+        </div>
+      </div>
+    </form>
+  }
+  <div foot class="flex w-full items-center gap-2">
+    @if (plan(); as p) {
+      <span class="mr-auto text-sm text-bad" role="alert">
+        {{ tried() && !valid() ? t.need : '' }}
+      </span>
+      @if (!data.approvalId) {
+        <button type="button" class="btn" (click)="hold()">{{ t.later }}</button>
+      }
+      <button type="button" class="btn btn-primary" (click)="start()">
+        {{ t.start(p.items.length) }}
+      </button>
+    } @else {
+      <span class="mr-auto text-sm text-dim">{{ t.planNote }}</span>
+      <button
+        type="submit"
+        form="ask"
+        class="btn btn-primary"
+        [disabled]="!goal().trim() || busy()"
+      >
+        {{ busy() ? t.drafting(leadName()) : t.draft }}
+      </button>
+    }
+  </div>
+</q-sheet>

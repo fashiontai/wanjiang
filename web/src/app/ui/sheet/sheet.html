@@ -1,0 +1,15 @@
+<header class="flex flex-none items-center gap-3 px-5 pt-4 pb-3">
+  <h2 class="flex-1 text-lg font-semibold">{{ heading() }}</h2>
+  <button
+    class="btn btn-ghost -mr-2 px-2"
+    type="button"
+    (click)="ref.close()"
+    [attr.aria-label]="t.common.close"
+  >
+    <q-icon name="close" />
+  </button>
+</header>
+<div class="min-h-0 flex-1 overflow-y-auto px-5 pb-4"><ng-content /></div>
+<footer class="flex flex-none items-center gap-3 border-t border-line px-5 py-3 empty:hidden">
+  <ng-content select="[foot]" />
+</footer>

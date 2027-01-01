@@ -1,0 +1,41 @@
+<q-sheet [heading]="t.batchTitle">
+  <p class="text-sm text-dim">{{ t.batchText }}</p>
+  @if (ready().length) {
+    <h3 class="mt-4 mb-2 text-sm font-semibold">{{ t.ready }}</h3>
+    <ul class="grid gap-1.5">
+      @for (a of ready(); track a.id) {
+        <li>
+          <q-check
+            class="card px-3 py-2.5 text-sm"
+            [checked]="picked().has(a.id)"
+            (checkedChange)="toggle(a.id)"
+          >
+            <span class="flex-1">{{ a.title }}</span>
+            <span class="text-faint">{{ a.taskId }}</span>
+          </q-check>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="card mt-4 p-4 text-sm">{{ t.batchNone }}</p>
+  }
+  @if (hold().length) {
+    <h3 class="mt-4 mb-2 text-sm font-semibold">{{ t.hold }}</h3>
+    <ul class="grid gap-1.5">
+      @for (a of hold(); track a.id) {
+        <li
+          class="flex items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm text-dim"
+        >
+          {{ a.title }}
+          <span class="ml-auto text-you">{{ z.blocker[wb.batchBlocker(a)!] }}</span>
+        </li>
+      }
+    </ul>
+  }
+  <div foot class="ml-auto flex gap-2">
+    <button type="button" class="btn" (click)="ref.close(0)">{{ z.common.cancel }}</button>
+    <button type="button" class="btn btn-primary" [disabled]="!picked().size" (click)="go()">
+      {{ t.batchYes(picked().size) }}
+    </button>
+  </div>
+</q-sheet>

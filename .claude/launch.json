@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "zsh",
+      "runtimeArgs": ["-c", "[ -s \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" ] && . \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\"; [ -s /opt/homebrew/opt/nvm/nvm.sh ] && . /opt/homebrew/opt/nvm/nvm.sh; nvm use >/dev/null; cd web && NG_CLI_ANALYTICS=false exec pnpm start --port 4300"],
+      "port": 4300
+    }
+  ]
+}

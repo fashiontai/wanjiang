@@ -1,0 +1,59 @@
+<button
+  #origin="cdkOverlayOrigin"
+  #trigger
+  cdkOverlayOrigin
+  type="button"
+  role="combobox"
+  aria-haspopup="listbox"
+  [attr.aria-expanded]="open()"
+  [attr.aria-controls]="open() ? listId : null"
+  [id]="inputId()"
+  [attr.aria-label]="label()"
+  [disabled]="disabled()"
+  (click)="open.set(!open())"
+  (keydown)="onKey($event)"
+  class="flex w-full items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-50 {{
+    look() === 'field'
+      ? 'field'
+      : look() === 'line'
+        ? 'border-b border-line py-1 text-sm text-dim hover:text-ink'
+        : 'rounded px-1 text-xs text-dim hover:text-ink'
+  }}"
+>
+  <span class="min-w-0 flex-1 truncate">{{ text() }}</span>
+  <q-icon name="down" size="0.95rem" class="text-dim" />
+</button>
+<ng-template
+  cdkConnectedOverlay
+  [cdkConnectedOverlayOrigin]="origin"
+  [cdkConnectedOverlayOpen]="open()"
+  [cdkConnectedOverlayMinWidth]="width()"
+  cdkConnectedOverlayHasBackdrop
+  cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+  (backdropClick)="close()"
+  (detach)="open.set(false)"
+  (overlayKeydown)="onListKey($event)"
+>
+  <ul
+    cdkListbox
+    [id]="listId"
+    [attr.aria-label]="label()"
+    [cdkListboxValue]="selected()"
+    (cdkListboxValueChange)="pick($event.value[0])"
+    class="my-1 max-h-72 w-full overflow-y-auto rounded-xl border border-edge bg-[#242424] p-1 text-sm shadow-xl shadow-black/60 outline-none"
+  >
+    @for (o of options(); track o.value) {
+      <li
+        [cdkOption]="o.value"
+        [cdkOptionTypeaheadLabel]="o.label"
+        (click)="close()"
+        class="flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 outline-none hover:bg-white/8 focus:bg-white/12"
+      >
+        <span class="flex-1 whitespace-nowrap">{{ o.label }}</span>
+        @if (o.value === value()) {
+          <q-icon name="check" size="0.95rem" class="text-ok" />
+        }
+      </li>
+    }
+  </ul>
+</ng-template>

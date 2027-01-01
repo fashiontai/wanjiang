@@ -1,0 +1,29 @@
+<div class="relative">
+  <q-scene class="aspect-[16/10]" [progress]="at() / seconds()" />
+  <span class="absolute top-2.5 left-2.5 rounded-md bg-black/60 px-2 py-0.5 text-xs">
+    {{ t.video }} · {{ at() < seconds() * 0.4 ? t.before : t.after }}
+  </span>
+</div>
+<div class="flex items-center gap-3 bg-col px-3 py-2">
+  <button
+    type="button"
+    class="btn size-8 p-0"
+    (click)="toggle()"
+    [attr.aria-label]="playing() ? t.pause : t.play"
+  >
+    <q-icon [name]="playing() ? 'pause' : 'play'" size="1rem" />
+  </button>
+  <input
+    #r
+    type="range"
+    class="h-1 flex-1 accent-brand"
+    min="0"
+    [max]="seconds()"
+    step="0.1"
+    [value]="at()"
+    (input)="at.set(+r.value)"
+    [attr.aria-label]="t.seek"
+    [attr.aria-valuetext]="label()"
+  />
+  <span class="text-xs text-dim tabular-nums">{{ label() }}</span>
+</div>

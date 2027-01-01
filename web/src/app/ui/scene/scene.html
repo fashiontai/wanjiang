@@ -1,0 +1,60 @@
+<svg
+  class="block size-full"
+  viewBox="0 0 320 200"
+  preserveAspectRatio="xMidYMid slice"
+  role="img"
+  [attr.aria-label]="t.scene"
+>
+  <rect width="320" height="200" fill="#101214" />
+  <rect width="70" height="200" fill="#171a1d" />
+  <rect x="12" y="14" width="30" height="6" rx="3" fill="#e9e9e4" />
+  @for (y of [36, 52, 68, 84]; track y) {
+    <rect
+      x="8"
+      [attr.y]="y - 5"
+      width="54"
+      height="13"
+      rx="4"
+      [attr.fill]="y === 36 + 16 * folder() ? '#ffffff1c' : 'transparent'"
+    />
+    <rect x="14" [attr.y]="y" [attr.width]="y % 3 ? 34 : 26" height="4" rx="2" fill="#7d8287" />
+  }
+  <svg x="76" y="0" width="92" height="200">
+    <g [style.transform]="'translateY(' + -scroll() + 'px)'">
+      @for (r of rows; track r) {
+        <rect
+          x="0"
+          [attr.y]="10 + r * 34"
+          width="88"
+          height="28"
+          rx="5"
+          [attr.fill]="r === active() ? '#2f5fd0' : '#1d2125'"
+        />
+        <rect
+          x="8"
+          [attr.y]="17 + r * 34"
+          [attr.width]="36 + ((r * 13) % 32)"
+          height="5"
+          rx="2.5"
+          fill="#dcdcd6"
+        />
+        <rect
+          x="8"
+          [attr.y]="27 + r * 34"
+          [attr.width]="50 + ((r * 7) % 22)"
+          height="3.5"
+          rx="1.75"
+          fill="#80858b"
+        />
+      }
+    </g>
+  </svg>
+  <rect x="182" y="18" width="84" height="8" rx="4" fill="#e9e9e4" />
+  @for (l of lines(); track l.y) {
+    <rect x="182" [attr.y]="l.y" [attr.width]="l.w" height="4.5" rx="2.25" fill="#5c6268" />
+  }
+  <text x="312" y="192" text-anchor="end" font-size="9" fill="#ffffff66">{{ t.mark }}</text>
+  <g [style.transform]="'translate(' + cx() + 'px,' + cy() + 'px)'">
+    <path d="M0 0l0 13 3.6-3.4 5.4-.6z" [attr.fill]="color()" stroke="#111" stroke-width=".8" />
+  </g>
+</svg>

@@ -1,0 +1,61 @@
+@if (task(); as t) {
+  <a
+    class="wall block h-[13rem] overflow-hidden rounded-xl p-2.5"
+    [class.night]="night()"
+    [routerLink]="['/tasks', t.id]"
+    [queryParams]="{ tab: view().tab }"
+    [attr.aria-label]="z.task.open(t.id)"
+  >
+    <div
+      class="flex h-full flex-col overflow-hidden rounded-lg border border-white/15 bg-[#0e1012]"
+    >
+      <div class="flex flex-none items-center gap-2 px-2.5 py-1.5 text-xs text-dim">
+        <span class="size-1.5 rounded-full bg-ok"></span>
+        <span class="truncate">{{ view().title }}</span>
+      </div>
+      @switch (view().kind) {
+        @case ('scene') {
+          <q-scene
+            class="min-h-0 flex-1"
+            [progress]="walk()"
+            [color]="agent()?.color ?? '#ff8a3d'"
+          />
+        }
+        @case ('diff') {
+          <pre
+            class="min-h-0 flex-1 overflow-hidden px-2.5 pb-2 font-mono text-[0.72rem] leading-[1.55]"
+          >@for (l of view().lines; track $index) {<span class="block truncate" [class.text-ok]="l.tone === '+'" [class.text-bad]="l.tone === '-'" [class.text-dim]="l.tone !== '+' && l.tone !== '-'">{{ l.text || ' ' }}</span>}</pre>
+        }
+        @default {
+          <div
+            class="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-2.5 pb-2 font-mono text-[0.75rem] leading-[1.7]"
+          >
+            @for (l of view().lines; track $index) {
+              <span
+                class="block flex-none truncate"
+                [class.text-ok]="l.tone === 'ok'"
+                [class.text-you]="l.tone === 'warn'"
+                [class.text-bad]="l.tone === 'error'"
+                [class.text-dim]="l.tone === 'info' || l.tone === 'mark'"
+              >
+                {{ l.tone === 'cmd' ? '$ ' : l.tone === 'ok' ? '✓ ' : '' }}{{ l.text }}
+              </span>
+            }
+          </div>
+        }
+      }
+    </div>
+  </a>
+  <div class="flex min-w-0 items-center gap-2 text-sm">
+    @if (agent(); as a) {
+      <q-face [shape]="a.shape" [color]="a.color" size="1.25rem" [live]="true" />
+      <b class="flex-none font-semibold">{{ a.name }}</b>
+    }
+    <span class="truncate text-dim">{{ t.activity }}</span>
+  </div>
+} @else {
+  <div class="wall off grid h-[13rem] place-items-center rounded-xl text-sm text-faint">
+    {{ z.board.siteEmpty }}
+  </div>
+  <div class="h-5"></div>
+}

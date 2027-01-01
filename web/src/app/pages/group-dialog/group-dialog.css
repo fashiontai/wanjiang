@@ -1,0 +1,12 @@
+.cell {
+  transition:
+    opacity 0.3s,
+    border-color 0.3s;
+  min-height: 9.5rem;
+}
+.cell.off {
+  opacity: 0.28;
+}
+.cell.now {
+  border-color: #ffffff66;
+}

@@ -1,0 +1,80 @@
+@if (missing().length && task().commit) {
+  <div
+    class="mb-3 flex items-center gap-3 rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm text-you"
+  >
+    <q-icon name="alert" />
+    <span class="flex-1">
+      {{ z.task.missing }}{{ names(missing()) }}。{{ z.blocker.evidence }}。
+    </span>
+    @if (task().state === 'waiting' || task().state === 'collecting') {
+      <button
+        type="button"
+        class="btn"
+        [disabled]="task().state === 'collecting'"
+        (click)="wb.collectEvidence(task().id)"
+      >
+        {{ task().state === 'collecting' ? z.state.collecting : z.task.collect }}
+      </button>
+    }
+  </div>
+}
+@if (!task().evidence.length) {
+  <p class="py-10 text-center text-sm text-dim">{{ z.task.noEvidence }}</p>
+}
+<div class="flex items-start gap-3">
+  @for (side of sides(); track $index) {
+    <div class="grid min-w-0 flex-1 gap-3">
+      @for (e of side; track e.id) {
+        <section class="card p-4">
+          <h3 class="flex items-center gap-2 font-semibold">
+            <q-icon
+              [name]="e.ok ? 'check' : 'close'"
+              size="1.1rem"
+              [class.text-ok]="e.ok"
+              [class.text-bad]="!e.ok"
+            />
+            {{ e.title }}
+            <span class="ml-auto font-mono text-xs font-normal text-faint">{{ e.commit }}</span>
+          </h3>
+          <p class="mt-1 mb-3 text-sm text-dim">{{ e.summary }}</p>
+          @switch (e.kind) {
+            @case ('test') {
+              <ul class="grid gap-1 text-sm">
+                @for (c of e.cases; track c.name) {
+                  <li class="flex items-center gap-2 rounded-md bg-black/20 px-3 py-1.5">
+                    <q-icon
+                      [name]="c.ok ? 'check' : 'close'"
+                      size="0.95rem"
+                      [class.text-ok]="c.ok"
+                      [class.text-bad]="!c.ok"
+                    />
+                    <span class="truncate">{{ c.name }}</span>
+                    <span class="ml-auto text-xs text-faint tabular-nums">{{ c.ms }} ms</span>
+                  </li>
+                }
+              </ul>
+            }
+            @case ('shot') {
+              <button
+                type="button"
+                class="block w-full overflow-hidden rounded-xl border border-line hover:border-edge"
+                (click)="zoom(big)"
+                [attr.aria-label]="z.media.enlarge"
+              >
+                <q-scene class="aspect-[16/10]" [progress]="0.95" />
+              </button>
+            }
+            @case ('video') {
+              <q-recording [seconds]="e.seconds ?? 12" />
+            }
+          }
+        </section>
+      }
+    </div>
+  }
+</div>
+<ng-template #big>
+  <q-sheet [heading]="z.media.shot + ' · ' + task().title">
+    <q-scene class="aspect-[16/10] rounded-xl" [progress]="0.95" />
+  </q-sheet>
+</ng-template>

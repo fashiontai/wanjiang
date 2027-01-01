@@ -1,0 +1,94 @@
+<header class="col-span-2 flex items-center gap-4 pr-6 pl-4">
+  <a
+    routerLink="/"
+    class="flex items-center gap-3 rounded-lg"
+    [attr.aria-label]="t.common.toOverview"
+  >
+    <img src="favicon.svg" alt="" class="size-10 rounded-xl" />
+    <span class="leading-tight">
+      <b class="block text-[1.55rem] leading-7 font-bold tracking-tight">{{ t.brand.name }}</b>
+      <span class="text-xs text-dim">{{ t.brand.workspace }}</span>
+    </span>
+  </a>
+  <div class="ml-auto flex items-center gap-3">
+    <button
+      type="button"
+      class="flex w-72 items-center gap-2.5 rounded-lg bg-[#1a1b19] px-3 py-2 text-sm text-dim transition-colors hover:bg-[#232422]"
+      (click)="ui.palette()"
+    >
+      <q-icon name="search" size="1.05rem" />
+      <span>{{ t.common.search }}</span>
+      <kbd class="ml-auto font-sans text-xs text-faint">{{ hotkey }}</kbd>
+    </button>
+    <button type="button" class="btn btn-primary py-2" (click)="ui.newTask()">
+      <q-icon name="plus" size="1rem" />
+      {{ t.newTask.title }}
+    </button>
+    <span
+      class="inline-flex items-center rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-sm font-medium text-info"
+      [title]="t.brand.demoNote"
+    >
+      {{ t.brand.demo }}
+    </span>
+  </div>
+</header>
+
+<nav class="flex flex-col items-center gap-2 pt-3 pb-1" [attr.aria-label]="t.nav.main">
+  @for (n of nav; track n.path) {
+    <a
+      [routerLink]="n.path"
+      [attr.aria-current]="n.path === section() ? 'page' : null"
+      [title]="n.label"
+      [attr.aria-label]="n.label"
+      class="relative grid size-11 place-items-center rounded-xl transition-colors hover:text-ink"
+      [class.mt-auto]="n.path === '/settings'"
+      [class.bg-raise]="n.path === section()"
+      [class.text-ink]="n.path === section()"
+      [class.text-dim]="n.path !== section()"
+    >
+      <q-icon [name]="n.icon" size="1.4rem" />
+      @if (n.path === '/approvals' && wb.pending().length; as c) {
+        <span
+          class="absolute -top-0.5 -right-0.5 grid h-[1.15rem] min-w-[1.15rem] place-items-center rounded-full bg-brand px-1 text-[0.7rem] font-bold text-[#1b0d02]"
+        >
+          {{ c }}
+        </span>
+      }
+    </a>
+  }
+</nav>
+
+<main class="mr-3 min-h-0 min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
+  <router-outlet />
+</main>
+
+<footer class="col-start-2 mr-5 flex items-center gap-5 pl-1 text-xs text-faint">
+  <span class="truncate">{{ t.brand.demoNote }}</span>
+  <span class="dot ml-auto flex-none text-ink">
+    {{ wb.running().length }} {{ t.brand.working }}
+  </span>
+  @if (wb.pending().length; as n) {
+    <a routerLink="/approvals" class="dot flex-none text-you hover:underline">
+      {{ n }} {{ t.brand.needYou }}
+    </a>
+  } @else {
+    <span class="flex flex-none items-center gap-1 text-ok">
+      <q-icon name="check" size="0.9rem" />
+      {{ t.brand.clear }}
+    </span>
+  }
+</footer>
+
+<div
+  class="pointer-events-none fixed bottom-12 left-1/2 z-[1100] flex -translate-x-1/2 flex-col items-center gap-2"
+  role="status"
+  aria-live="polite"
+>
+  @for (x of ui.toasts(); track x.id) {
+    <div
+      class="rise rounded-xl border border-edge bg-raise px-4 py-2.5 text-sm shadow-xl shadow-black/50"
+    >
+      {{ x.text }}
+    </div>
+  }
+</div>

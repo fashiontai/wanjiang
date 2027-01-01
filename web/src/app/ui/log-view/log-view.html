@@ -1,0 +1,38 @@
+<div class="flex flex-none items-center gap-4 px-5 py-2.5 text-sm">
+  <q-select
+    class="w-44"
+    [label]="t.logFilter"
+    [options]="filters"
+    [value]="filter()"
+    (valueChange)="filter.set($event)"
+  />
+  <q-check class="ml-auto text-dim" [checked]="follow()" (checkedChange)="follow.set($event)">
+    {{ t.follow }}
+  </q-check>
+</div>
+<div
+  #box
+  class="min-h-0 flex-1 overflow-y-auto border-t border-line bg-[#111] px-5 py-3 font-mono text-[0.88rem] leading-7"
+  tabindex="0"
+  role="log"
+  [attr.aria-label]="t.tabs.log"
+  (wheel)="onWheel($event)"
+>
+  @for (l of lines(); track l.seq) {
+    <div class="flex gap-4">
+      <span class="flex-none text-faint tabular-nums select-none">{{ l.at }}</span>
+      <span
+        class="min-w-0 break-words"
+        [class.text-ok]="l.tone === 'ok'"
+        [class.text-you]="l.tone === 'warn'"
+        [class.text-bad]="l.tone === 'error'"
+        [class.text-info]="l.tone === 'mark'"
+        [class.text-dim]="l.tone === 'info'"
+      >
+        {{ l.tone === 'cmd' ? '$ ' : l.tone === 'ok' ? '✓ ' : '' }}{{ l.text }}
+      </span>
+    </div>
+  } @empty {
+    <p class="py-10 text-center font-sans text-sm text-dim">{{ t.noLog }}</p>
+  }
+</div>

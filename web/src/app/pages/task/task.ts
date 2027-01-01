@@ -1,0 +1,115 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { clock, duration } from '../../core/format';
+import { STAGES } from '../../core/model';
+import { Workbench } from '../../core/workbench';
+import { zh } from '../../core/zh';
+import { Chat } from '../../ui/chat/chat';
+import { Diff } from '../../ui/diff/diff';
+import { EvidenceView } from '../../ui/evidence/evidence';
+import { Face } from '../../ui/face/face';
+import { Icon } from '../../ui/icon/icon';
+import { LogView } from '../../ui/log-view/log-view';
+import { StateBadge } from '../../ui/state-badge/state-badge';
+import { Ui } from '../../ui/ui';
+
+const TABS = ['overview', 'log', 'chat', 'changes', 'evidence', 'approvals'] as const;
+type Tab = (typeof TABS)[number];
+
+@Component({
+  selector: 'q-task',
+  imports: [RouterLink, Chat, Diff, EvidenceView, Face, Icon, LogView, StateBadge],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block h-full' },
+  templateUrl: './task.html',
+})
+export class TaskPage {
+  readonly id = input.required<string>();
+  readonly tab = input<string>();
+  protected readonly z = zh;
+  protected readonly t = zh.task;
+  protected readonly wb = inject(Workbench);
+  private readonly ui = inject(Ui);
+  private readonly router = inject(Router);
+  protected readonly duration = duration;
+  protected readonly clock = clock;
+  protected readonly stages = STAGES;
+  protected readonly tabs = TABS;
+
+  protected readonly task = computed(() => this.wb.task(this.id()));
+  protected readonly current = computed(
+    (): Tab => TABS.find((x) => x === this.tab()) ?? 'overview',
+  );
+  protected readonly agent = computed(() => this.wb.agent(this.task()?.assigneeId ?? ''));
+  protected readonly engineName = computed(() =>
+    this.agent() ? this.wb.engine(this.agent()!.engine).name : zh.common.none,
+  );
+  protected readonly tree = computed(() =>
+    this.wb.state().worktrees.find((w) => w.taskId === this.id()),
+  );
+  protected readonly at = computed(() => STAGES.indexOf(this.task()!.stage));
+  protected readonly now = computed(() => this.task()!.steps.findIndex((s) => !s.done));
+  protected readonly approval = computed(() =>
+    this.wb.pending().find((a) => a.taskId === this.id()),
+  );
+  protected readonly history = computed(() =>
+    this.wb
+      .state()
+      .approvals.filter((a) => a.taskId === this.id())
+      .reverse(),
+  );
+  protected readonly canCancel = computed(
+    () =>
+      !['finished', 'cancelled', 'cancelling', 'pausing', 'resuming'].includes(this.task()!.state),
+  );
+
+  protected count(x: Tab) {
+    const k = this.task()!;
+    return x === 'changes'
+      ? k.changes.length
+      : x === 'evidence'
+        ? k.evidence.length
+        : x === 'approvals'
+          ? this.history().length
+          : 0;
+  }
+  protected open(tab: Tab) {
+    this.router.navigate([], {
+      queryParams: { tab: tab === 'overview' ? null : tab },
+      replaceUrl: true,
+    });
+  }
+  protected step(d: number) {
+    const next = TABS[(TABS.indexOf(this.current()) + d + TABS.length) % TABS.length];
+    this.open(next);
+    document.getElementById(`tab-${next}`)?.focus();
+  }
+  protected approve() {
+    const a = this.approval()!;
+    this.wb.approve([a.id]);
+    this.ui.toast(a.kind === 'danger' ? zh.approvals.toastAllowed : zh.approvals.toastApproved(1));
+  }
+  protected async reject() {
+    const id = this.approval()!.id;
+    const reason = await this.ui.askReason();
+    if (!reason) return;
+    this.wb.reject(id, reason);
+    this.ui.toast(zh.approvals.toastRejected);
+  }
+  protected async cancel() {
+    if (
+      await this.ui.confirm({
+        title: this.t.cancelTitle,
+        text: this.t.cancelText,
+        yes: this.t.cancelYes,
+        no: this.t.cancelNo,
+        danger: true,
+      })
+    )
+      this.wb.cancel(this.id());
+  }
+  protected async retry() {
+    const mode = await this.ui.askRetry();
+    if (mode) this.wb.retry(this.id(), mode);
+  }
+}

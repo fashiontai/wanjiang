@@ -1,0 +1,188 @@
+<header class="flex items-center gap-3">
+  <img src="favicon.svg" alt="" class="size-8 rounded-lg" />
+  <h2 class="flex-1 text-lg font-semibold" aria-live="polite">{{ heading() }}</h2>
+  <button
+    type="button"
+    class="btn btn-ghost -mr-2 px-2"
+    (click)="ref.close()"
+    [attr.aria-label]="z.common.close"
+  >
+    <q-icon name="close" />
+  </button>
+</header>
+
+@if (!editing) {
+  <form
+    class="mt-4 flex items-center gap-2 rounded-xl border border-line bg-[#121212] py-2 pr-2 pl-4 focus-within:border-edge"
+    (submit)="generate($event)"
+  >
+    <input
+      #p
+      class="min-w-0 flex-1 bg-transparent py-1 focus:outline-none"
+      cdkFocusInitial
+      [value]="prompt()"
+      (input)="prompt.set(p.value)"
+      [placeholder]="t.placeholder"
+      [attr.aria-label]="t.create"
+      [readOnly]="busy()"
+    />
+    <button
+      class="btn btn-primary size-9 p-0"
+      [disabled]="!prompt().trim() || busy()"
+      [attr.aria-label]="t.building"
+    >
+      <q-icon name="up" />
+    </button>
+  </form>
+}
+
+@if (busy() || draft()) {
+  @if (!busy() && draft(); as d) {
+    <div class="rise mt-4 grid grid-cols-2 gap-3">
+      <div>
+        <label class="label" for="g-name">{{ t.name }}</label>
+        <input #n id="g-name" class="field" [value]="d.name" (input)="set({ name: n.value })" />
+      </div>
+      <div>
+        <label class="label" for="g-project">{{ t.project }}</label>
+        <q-select
+          inputId="g-project"
+          [options]="projects()"
+          [value]="d.projectId"
+          (valueChange)="set({ projectId: $event })"
+        />
+      </div>
+    </div>
+  }
+  <div class="mt-3 grid grid-cols-3 gap-3 max-lg:grid-cols-2">
+    @for (c of cells; track c.id) {
+      <section
+        class="cell card p-3.5"
+        [class.off]="!shown().has(c.id)"
+        [class.now]="busy() && c.id === latest()"
+      >
+        <h3 class="mb-2.5 flex items-center gap-2 text-sm text-dim">
+          <q-icon [name]="c.icon" size="1rem" />
+          {{ c.label }}
+          @if (shown().has(c.id)) {
+            <q-icon name="check" size="1rem" class="ml-auto text-ok" />
+          }
+        </h3>
+        @if (shown().has(c.id) && draft(); as d) {
+          @switch (c.id) {
+            @case ('goal') {
+              <textarea
+                #g
+                class="min-h-20 w-full resize-none rounded-md bg-transparent font-semibold focus:outline-none focus-visible:outline-2"
+                [value]="d.goal"
+                (input)="set({ goal: g.value })"
+                [attr.aria-label]="t.goal"
+              ></textarea>
+            }
+            @case ('roles') {
+              <ul class="grid gap-1.5 text-sm">
+                <li class="flex items-center gap-2">
+                  @if (lead(); as l) {
+                    <q-face [shape]="l.shape" [color]="l.color" size="1.35rem" />
+                    {{ l.name }}
+                  } @else {
+                    <span class="text-dim">{{ t.leadAuto }}</span>
+                  }
+                  <span class="ml-auto text-xs text-faint">{{ t.lead }}</span>
+                </li>
+                @for (m of d.members; track $index) {
+                  <li class="flex items-center gap-2">
+                    <q-face [shape]="m.shape" [color]="m.color" size="1.35rem" />
+                    <span class="truncate">{{ m.name }}</span>
+                    <q-select
+                      class="ml-auto flex-none"
+                      look="inline"
+                      [label]="m.name + ' ' + z.agents.engine"
+                      [options]="engines()"
+                      [value]="m.engine"
+                      (valueChange)="engineOf($index, $event)"
+                    />
+                    <button
+                      type="button"
+                      class="rounded p-0.5 text-faint hover:text-ink"
+                      (click)="dropMember($index)"
+                      [attr.aria-label]="z.common.remove + m.name"
+                    >
+                      <q-icon name="close" size="0.9rem" />
+                    </button>
+                  </li>
+                }
+              </ul>
+              <q-select
+                class="mt-2"
+                look="line"
+                [label]="z.common.add + t.roles"
+                [placeholder]="'+ ' + z.common.add"
+                [options]="roles"
+                (valueChange)="addMember($event)"
+              />
+            }
+            @case ('flow') {
+              <div class="flex flex-wrap gap-1.5">
+                @for (s of stages; track s) {
+                  <span
+                    class="chip"
+                    [class.bg-you-bg]="s === 'review'"
+                    [class.text-you]="s === 'review'"
+                  >
+                    {{ z.stage[s] }}
+                  </span>
+                }
+              </div>
+              <q-check
+                class="mt-4 text-sm"
+                [checked]="d.crossReview"
+                (checkedChange)="set({ crossReview: $event })"
+              >
+                {{ t.cross }}
+              </q-check>
+            }
+            @case ('checks') {
+              <q-list-editor
+                [label]="c.label"
+                [items]="d.checks"
+                (itemsChange)="set({ checks: $event })"
+              />
+            }
+            @case ('limits') {
+              <q-list-editor
+                [label]="c.label"
+                [items]="d.limits"
+                (itemsChange)="set({ limits: $event })"
+              />
+            }
+            @case ('knowledge') {
+              <q-list-editor
+                [label]="c.label"
+                [items]="d.knowledge"
+                (itemsChange)="set({ knowledge: $event })"
+              />
+            }
+          }
+        }
+      </section>
+    }
+  </div>
+  <footer class="mt-4 flex items-center gap-3">
+    <p
+      class="flex-1 text-sm"
+      [class.text-bad]="tried() && !valid()"
+      [class.text-dim]="!tried() || valid()"
+    >
+      {{ tried() && !valid() ? t.need : editing ? '' : t.demoNote }}
+    </p>
+    <button
+      type="button"
+      class="btn btn-primary px-5 py-2"
+      [disabled]="busy() || !draft()"
+      (click)="save()"
+    >
+      {{ editing ? z.common.save : t.createYes }}
+    </button>
+  </footer>
+}

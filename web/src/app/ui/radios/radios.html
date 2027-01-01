@@ -1,0 +1,12 @@
+@for (o of options(); track o.value) {
+  <label class="flex cursor-pointer items-center gap-2.5">
+    <input
+      type="radio"
+      [name]="name"
+      class="size-[1.15rem] flex-none cursor-pointer appearance-none rounded-full border border-white/35 bg-[#111] transition-[border] checked:border-[0.35rem] checked:border-brand checked:bg-ink hover:border-white/60 checked:hover:border-brand"
+      [checked]="o.value === value()"
+      (change)="valueChange.emit(o.value)"
+    />
+    {{ o.label }}
+  </label>
+}

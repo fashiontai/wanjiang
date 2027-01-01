@@ -1,0 +1,32 @@
+<header class="flex items-center gap-3 border-b border-line bg-col px-3.5 py-2 font-mono text-sm">
+  <span class="truncate">{{ file().path }}</span>
+  <span class="ml-auto text-ok">+{{ n().add }}</span>
+  <span class="text-bad">-{{ n().del }}</span>
+</header>
+<div
+  class="overflow-x-auto py-1.5 font-mono text-[0.85rem] leading-[1.65]"
+  tabindex="0"
+  [attr.aria-label]="file().path"
+>
+  <div class="min-w-max">
+    @for (l of lines(); track $index) {
+      <div
+        class="flex"
+        [class.bg-ok-bg]="l.tone === '+'"
+        [class.bg-bad-bg]="l.tone === '-'"
+        [class.text-info]="l.tone === '@'"
+      >
+        <span class="w-11 flex-none pr-2 text-right text-faint select-none">{{ l.old }}</span>
+        <span class="w-11 flex-none pr-3 text-right text-faint select-none">{{ l.now }}</span>
+        <span
+          class="w-4 flex-none"
+          [class.text-ok]="l.tone === '+'"
+          [class.text-bad]="l.tone === '-'"
+        >
+          {{ l.tone === '@' ? '' : l.tone }}
+        </span>
+        <span class="pr-6 whitespace-pre">{{ l.text }}</span>
+      </div>
+    }
+  </div>
+</div>

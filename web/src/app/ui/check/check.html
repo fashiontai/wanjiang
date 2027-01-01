@@ -1,0 +1,17 @@
+<label class="flex cursor-pointer items-center gap-2.5">
+  <span class="relative grid size-[1.15rem] flex-none place-items-center">
+    <input
+      #i
+      type="checkbox"
+      class="peer absolute inset-0 size-full cursor-pointer appearance-none rounded-[0.3rem] border border-white/35 bg-[#111] transition-colors checked:border-brand checked:bg-brand hover:border-white/60"
+      [checked]="checked()"
+      (change)="checkedChange.emit(i.checked)"
+    />
+    <q-icon
+      name="check"
+      size="0.95rem"
+      class="pointer-events-none relative text-[#1b0d02] opacity-0 peer-checked:opacity-100"
+    />
+  </span>
+  <ng-content />
+</label>
