@@ -26,6 +26,7 @@ export interface NewTask {
   agentId: string;
   projectId: string;
   verify: string;
+  reviewerId: string | null;
 }
 
 /** 服务每 5 秒发一次心跳，超过这个时间没有任何消息就当作断线 */
@@ -154,7 +155,30 @@ export class LiveWorkbench extends Workbench {
   setVerify(taskId: string, command: string) {
     return this.run('setVerify', { taskId, command });
   }
-  /** 不动代码，把验证命令再跑一遍 */
+  setReviewer(taskId: string, reviewerId: string) {
+    void this.run('setReviewer', { taskId, reviewerId });
+  }
+  dismiss(taskId: string, findingId: string, reason: string) {
+    void this.run('dismiss', { taskId, findingId, reason });
+  }
+  /** 没解决的意见都让开发者改 */
+  pursue(taskId: string) {
+    void this.run('pursue', { taskId });
+  }
+  /** 可以选的评审者，第一项是不评审。换一种引擎的排在前面 */
+  reviewers(assigneeId: string) {
+    const mine = this.agent(assigneeId)?.engine;
+    const list = this.state()
+      .agents.filter((a) => a.role === 'reviewer')
+      .map((a) => ({ a, same: a.engine === mine }))
+      .sort((x, y) => Number(x.same) - Number(y.same))
+      .map(({ a, same }) => ({
+        value: a.id,
+        label: zh.review.option(a.name, this.engine(a.engine).name, same),
+      }));
+    return [{ value: '', label: zh.review.none }, ...list];
+  }
+  /** 不动代码，把验证命令再跑一遍；还缺评审时接着评审 */
   verify(taskId: string) {
     void this.run('verify', { taskId });
   }

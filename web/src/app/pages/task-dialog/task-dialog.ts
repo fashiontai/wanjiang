@@ -24,6 +24,7 @@ import { Sheet } from '../../ui/sheet/sheet';
 export class TaskDialog {
   protected readonly t = zh.direct;
   protected readonly v = zh.verify;
+  protected readonly r = zh.review;
   protected readonly wb = inject(LiveWorkbench);
   protected readonly ref = inject(DialogRef);
   private readonly router = inject(Router);
@@ -41,7 +42,7 @@ export class TaskDialog {
   protected readonly crew = computed(() =>
     this.wb
       .state()
-      .agents.filter((a) => a.role !== 'lead' && a.groupId)
+      .agents.filter((a) => a.role !== 'lead' && a.role !== 'reviewer' && a.groupId)
       .filter((a) => !this.data.groupId || a.groupId === this.data.groupId)
       .map((a) => {
         const e = this.wb.engine(a.engine);
@@ -61,6 +62,13 @@ export class TaskDialog {
   );
   protected readonly verify = linkedSignal(() => this.lastVerify());
   protected readonly agentId = signal(this.crew()[0]?.value ?? '');
+  protected readonly reviewers = computed(() => this.wb.reviewers(this.agentId()));
+  /** 小组开了交叉审查就默认选一位，换一种引擎的优先 */
+  private readonly usual = computed(() => {
+    const group = this.wb.group(this.wb.agent(this.agentId())?.groupId ?? null);
+    return group?.crossReview ? (this.reviewers()[1]?.value ?? '') : '';
+  });
+  protected readonly reviewerId = linkedSignal(() => this.usual());
   protected readonly ready = computed(
     () => !!this.title().trim() && !!this.projectId() && !!this.agentId() && !this.busy(),
   );
@@ -77,6 +85,7 @@ export class TaskDialog {
       agentId: this.agentId(),
       projectId: this.projectId(),
       verify: this.verify().trim(),
+      reviewerId: this.reviewerId() || null,
     });
     this.busy.set(false);
     if (!id) return;

@@ -250,7 +250,7 @@ const paths = (item: any): string => item.changes.map((c: any) => c.path).join('
 function report(item: any, hooks: RunHooks) {
   switch (item.type) {
     case 'agentMessage':
-      if (item.text?.trim()) hooks.say(redact(item.text.trim()));
+      if (item.text?.trim()) hooks.say(redact(item.text.trim()), item.text);
       return;
     case 'commandExecution': {
       const out = redact(tail(item.aggregatedOutput ?? ''));

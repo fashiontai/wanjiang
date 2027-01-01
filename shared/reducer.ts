@@ -1,4 +1,10 @@
-import type { Task, WorkEvent, WorkState } from './model.ts';
+import type { EvidenceKind, Task, WorkEvent, WorkState } from './model.ts';
+
+/** 填了验证命令就要有测试结果，指定了评审者就要有评审结论 */
+export const required = (verify: string, reviewerId: string | null): EvidenceKind[] => [
+  ...(verify ? ['test' as const] : []),
+  ...(reviewerId ? ['review' as const] : []),
+];
 
 /** 把一条事件归约进状态。纯函数，不产生新的业务决定。 */
 export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
@@ -10,21 +16,46 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
 
   switch (e.type) {
     case 'task.created':
-      // 旧记录没有验证命令
+      // 旧记录没有验证和评审
       return {
         ...s,
         tasks: [
           ...s.tasks,
-          { ...e.task, verify: e.task.verify ?? '', baseline: e.task.baseline ?? null },
+          {
+            ...e.task,
+            verify: e.task.verify ?? '',
+            baseline: e.task.baseline ?? null,
+            reviewerId: e.task.reviewerId ?? null,
+            reviews: e.task.reviews ?? [],
+            findings: e.task.findings ?? [],
+            rounds: e.task.rounds ?? 0,
+          },
         ],
       };
     case 'task.verify':
-      return patch(() => ({
+      return patch((t) => ({
         verify: e.command,
         baseline: null,
-        evidence: [],
-        requires: e.command ? ['test'] : [],
+        evidence: t.evidence.filter((x) => x.kind !== 'test'),
+        requires: required(e.command, t.reviewerId),
       }));
+    case 'task.reviewer':
+      return patch((t) => ({
+        reviewerId: e.reviewerId,
+        evidence: t.evidence.filter((x) => x.kind !== 'review'),
+        requires: required(t.verify, e.reviewerId),
+      }));
+    case 'review':
+      return patch((t) => ({
+        reviews: [...t.reviews, e.review],
+        findings: [...t.findings, ...e.findings],
+      }));
+    case 'finding':
+      return patch((t) => ({
+        findings: t.findings.map((x) => (x.id === e.id ? { ...x, ...e.patch } : x)),
+      }));
+    case 'round':
+      return patch(() => ({ rounds: e.count }));
     case 'baseline':
       return patch(() => ({ baseline: e.run }));
     case 'task.stage':
@@ -47,6 +78,9 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
               commit: null,
               changes: [],
               evidence: [],
+              reviews: [],
+              findings: [],
+              rounds: 0,
               steps: t.steps.map((x) => ({ ...x, done: false })),
             }
           : {}),

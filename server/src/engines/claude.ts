@@ -466,7 +466,7 @@ export class Translator {
         this.turn.set(m.message.id, count(m.message.usage));
         this.hooks.usage(this.spent + [...this.turn.values()].reduce((a, b) => a + b, 0));
         for (const c of m.message.content) {
-          if (c.type === 'text' && c.text.trim()) this.hooks.say(redact(c.text.trim()));
+          if (c.type === 'text' && c.text.trim()) this.hooks.say(redact(c.text.trim()), c.text);
           if (c.type === 'tool_use') this.call(c.id, c.name, (c.input ?? {}) as Args);
         }
         return;

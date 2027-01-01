@@ -1,3 +1,4 @@
+import type { EvidenceKind } from './model';
 /** 界面文案集中在这里，补充其他语言时提供同结构的对象即可。 */
 export const zh = {
   brand: {
@@ -418,6 +419,8 @@ export const zh = {
     tokensValue: (n: number) => (n ? `${n.toLocaleString('zh-CN')} token（含缓存）` : '还没有'),
     session: '会话',
     chatReview: '发送后，它会在原来的基础上继续修改。',
+    chatChecking: '平台正在验证或评审：消息会先存着，结束后交给它。',
+    platform: '平台',
     addProject: '添加项目',
     addProjectHint: '填仓库在本机的完整路径',
     addProjectFirst: '还没有项目。添加一个本地 Git 仓库后，就可以下达任务。',
@@ -448,10 +451,10 @@ export const zh = {
     trend: '来自实际交付',
   },
   verify: {
-    tab: '验证',
+    tab: '验证和评审',
     command: '验证命令',
     placeholder: '例如 npm test',
-    note: '由平台运行，退出码是 0 才算通过。开工前先在原始代码上试跑，改完再正式运行。代码变了，结果就作废。',
+    note: '由平台运行，退出码是 0 才算通过。开工前先在原始代码上试跑，改完再正式运行。代码变了，结果就作废。没通过时会自动退回修改，最多 2 轮。',
     again: '重新验证',
     final: '改完之后',
     baseline: '开工前（原始代码）',
@@ -464,8 +467,8 @@ export const zh = {
     sent: '已发给它，会接着改',
     feedback: (c: string, why: string, out: string) =>
       `验证命令没有通过，请找出原因并改好。不要改松测试，也不要改验证命令。\n命令：${c}\n结果：${why}\n输出的最后部分：\n${out}`,
-    passed: '验证通过',
-    failed: '验证未通过',
+    verdict: (ok: boolean, kinds: EvidenceKind[]) =>
+      `${kinds.map((k) => (k === 'review' ? '评审' : '验证')).join('、')}${ok ? '通过' : '未通过'}`,
     fenced: '验证命令在断网沙箱里运行',
     fencedNote:
       '只能写自己的工作树，不能上网，也不能访问已经在用的本机端口。测试跑不起来时可以关掉，关掉后每次运行前都会先问你。',
@@ -473,8 +476,60 @@ export const zh = {
     portsHint: '例如 5432, 6379',
     portsBad: '端口要填数字，用逗号分开',
   },
+  review: {
+    title: '谁来评审',
+    none: '不评审',
+    option: (name: string, engine: string, same: boolean) =>
+      `${name} · ${engine}${same ? '（和开发者同引擎）' : ''}`,
+    noReviewer:
+      '还没有审查成员。到「Agent 管理」新建一个，职责选「审查」，最好用和开发者不同的引擎。',
+    note: '评审者看不到开发者的解释。每条意见都要附复现命令，平台重跑两次证实了才会退回修改。',
+    again: '开始评审',
+    touched: (files: string) =>
+      `改动了已有的测试或验证脚本：${files}。请确认不是为了通过而放松要求。`,
+    rounds: (n: number) => `平台已经自动退回 ${n} 轮，最多 2 轮。`,
+    by: (name: string, engine: string) => `${name}（${engine}）评审过`,
+    same: '同引擎评审',
+    stale: '代码后来又变了，还要再评审',
+    missing: (why: string) => `评审缺失，不算通过：${why}`,
+    checked: '它检查过：',
+    clean: '没有发现问题。',
+    violates: '违反',
+    expected: '应该是',
+    command: '复现命令',
+    rerun: '平台重跑',
+    dispute: '开发者认为',
+    why: '理由',
+    details: '复现文件和输出',
+    verdict: {
+      pending: '等平台重跑',
+      confirmed: '已证实',
+      unproven: '未证实',
+      flaky: '不稳定',
+      blocked: '没法复现',
+    },
+    status: {
+      open: '已证实，待修改',
+      fixed: '已改好',
+      disputed: '开发者不认同',
+      dismissed: '不用改',
+    },
+    decide: (n: number) => `有 ${n} 条证实的意见等你决定：让它改，或者逐条标为不用改。`,
+    pursue: '都让它改',
+    dismiss: '这条不用改',
+    others: (n: number) => `另有 ${n} 条没有证实，只供参考`,
+    dismissDialog: {
+      title: '这条意见不用改？',
+      label: '为什么不用改？',
+      placeholder: '例如：这是有意的设计',
+      need: '请写一句理由，会和意见一起留下记录。',
+      yes: '不用改',
+    },
+  },
   direct: {
     title: '下达任务',
+    reviewer: '谁来评审（选填）',
+    reviewerNote: '评审会多花一份引擎额度，有证实的问题时最多退回 2 轮。',
     verify: '怎么验证（选填）',
     verifyNote: '改完后由平台运行这条命令，退出码是 0 才算通过。不填就不验证。',
     goal: '要做什么？',

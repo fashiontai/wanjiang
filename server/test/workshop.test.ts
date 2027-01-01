@@ -84,7 +84,7 @@ async function setup() {
   };
   const w = await open();
   const { id: projectId } = await w.addProject(repo, '');
-  const create = (title = '修一个问题', verify = '') =>
+  const create = (title = '修一个问题', verify = '', reviewerId: string | null = null) =>
     w.createTask({
       title,
       description: '',
@@ -93,6 +93,7 @@ async function setup() {
       agentId: 'dev-1',
       projectId,
       verify,
+      reviewerId,
     }).id;
   const task = (id: string, from = w): Task => from.state.tasks.find((t) => t.id === id)!;
   return { w, open, home, root, repo, projectId, runs: engine.runs, create, task };
@@ -429,22 +430,27 @@ test('验证：先在原始代码上试跑，改完后由平台在另一个工�
   await w.shutdown();
 });
 
-test('验证没通过：如实显示，改好后旧结果作废并重新验证', async () => {
+test('验证没通过：自动退回修改，改好后重新验证；两轮还不行就停下等使用者', async () => {
   const { w, runs, create, task } = await setup();
   const id = create('改成好', 'echo 看到了 $(cat a.txt); grep -q 好 a.txt');
   await finish(await until(() => runs[0]), '坏\n');
-  await until(() => task(id).stage === 'review');
-  assert.equal(test1(task(id)).ok, false);
-  assert.match(test1(task(id)).run!.output, /看到了 坏/);
-  await w.send(id, '没通过，再改');
   const second = await until(() => runs[1]);
-  assert.equal(runs.length, 2);
+  assert.match(second.input.text, /没有通过[\s\S]*看到了 坏/);
+  assert.equal(second.input.sessionId, 's-1');
   await finish(second, '好\n');
   await until(() => task(id).stage === 'review');
   assert.ok(test1(task(id)).ok);
   assert.equal(test1(task(id)).commit, task(id).commit);
   // 试跑只做一次
   assert.equal(w.state.events.filter((e) => e.type === 'baseline').length, 1);
+
+  await w.send(id, '再改改');
+  assert.equal(task(id).rounds, 0);
+  for (const n of [2, 3, 4]) await finish(await until(() => runs[n]), `坏${n}\n`);
+  await until(() => task(id).stage === 'review');
+  assert.equal(runs.length, 5);
+  assert.equal(task(id).rounds, 2);
+  assert.equal(test1(task(id)).ok, false);
   await w.shutdown();
 });
 
@@ -548,6 +554,163 @@ test('依赖清单变了：同意后才在 Agent 的代码上重新初始化', a
   await until(() => task(id).stage === 'review' && test1(task(id)).run!.output === '新');
   assert.equal(w.state.approvals.length, 2);
   await w.shutdown();
+});
+
+/** 评审者交回结果。raw 是原文，只用来解析 */
+async function answer(run: Awaited<ReturnType<typeof setup>>['runs'][number], findings: object[]) {
+  const raw = '```json\n' + JSON.stringify({ checked: ['看了改动'], findings }) + '\n```';
+  run.hooks.say(raw, raw);
+  run.end();
+}
+const claim = (command: string, more: object = {}) => ({
+  title: '文件里有坏',
+  violates: '能用',
+  files: [],
+  command,
+  expected: '没有坏',
+  proof: '找到坏',
+  ...more,
+});
+const BAD = '! grep -q 坏 a.txt || { echo 找到坏; exit 1; }';
+const withReviewer = async () => {
+  const all = await setup();
+  const builder = all.w.state.agents.find((a) => a.id === 'dev-1')!;
+  const { id } = all.w.saveAgent({ ...builder, id: '', name: '审查 1', role: 'reviewer' });
+  return { ...all, reviewer: id };
+};
+const verdict = (k: Task) => k.evidence.find((e) => e.kind === 'review')!;
+
+test('评审：证实的意见退回修改，同一条命令通过才算改好，再评审新改动', async () => {
+  const { w, runs, create, task, reviewer } = await withReviewer();
+  const id = create('改文件', '', reviewer);
+  const build = await until(() => runs[0]);
+  build.hooks.say('我觉得写得很好', '我觉得写得很好');
+  await finish(build, '坏\n');
+  const look = await until(() => runs[1]);
+  assert.match(look.input.cwd, /n-1-check$/);
+  assert.equal(look.input.sessionId, null);
+  assert.doesNotMatch(look.input.text, /写得很好/);
+  const repro = { path: 'repro/check.sh', content: BAD };
+  await answer(look, [claim('sh repro/check.sh', { files: [repro] })]);
+  const fix = await until(() => runs[2]);
+  assert.equal(task(id).findings[0].verdict, 'confirmed');
+  assert.equal(fix.input.sessionId, 's-1');
+  assert.match(fix.input.text, /F-1[\s\S]*sh repro\/check\.sh/);
+  const first = task(id).commit!;
+  await finish(fix, '好\n');
+  const again = await until(() => runs[3]);
+  assert.equal(task(id).findings[0].status, 'fixed');
+  assert.match(again.input.text, new RegExp(`git diff ${first} HEAD`));
+  await answer(again, []);
+  await until(() => task(id).stage === 'review');
+  assert.ok(verdict(task(id)).ok);
+  // 复现文件不会混进提交
+  assert.deepEqual(
+    task(id).changes.map((c) => c.path),
+    ['a.txt'],
+  );
+  await w.shutdown();
+});
+
+test('评审：复现不了的意见不拦任务', async () => {
+  const { w, runs, create, task, reviewer } = await withReviewer();
+  const id = create('改文件', '', reviewer);
+  await finish(await until(() => runs[0]), '好\n');
+  await answer(await until(() => runs[1]), [
+    claim(BAD),
+    claim('echo 别的错; exit 1'),
+    claim('no-such-tool-here'),
+    claim('true', { files: [{ path: 'a.txt', content: '坏' }] }),
+  ]);
+  await until(() => task(id).stage === 'review');
+  assert.deepEqual(
+    task(id).findings.map((f) => f.verdict),
+    ['unproven', 'unproven', 'blocked', 'blocked'],
+  );
+  assert.ok(verdict(task(id)).ok);
+  assert.equal(runs.length, 2);
+  await w.shutdown();
+});
+
+test('评审缺失不算通过：重交三次仍不合格就停下，可以再评审', async () => {
+  const { w, runs, create, task, reviewer } = await withReviewer();
+  const id = create('改文件', '', reviewer);
+  await finish(await until(() => runs[0]), '好\n');
+  for (const n of [1, 2, 3]) {
+    const r = await until(() => runs[n]);
+    if (n > 1) assert.match(r.input.text, /没法使用/);
+    r.hooks.say('没问题', '没问题');
+    r.end();
+  }
+  await until(() => task(id).stage === 'review');
+  assert.equal(verdict(task(id)).ok, false);
+  assert.match(verdict(task(id)).summary, /评审缺失/);
+  w.verify(id);
+  await answer(await until(() => runs[4]), []);
+  await until(() => task(id).stage === 'review' && verdict(task(id)).ok);
+  await w.shutdown();
+});
+
+test('开发者有异议就交给使用者：可以忽略，也可以坚持要改', async () => {
+  const { w, runs, create, task, reviewer } = await withReviewer();
+  const id = create('改文件', '', reviewer);
+  await finish(await until(() => runs[0]), '坏\n');
+  await answer(await until(() => runs[1]), [claim(BAD), claim(`echo 又; ${BAD}`)]);
+  const fix = await until(() => runs[2]);
+  const no = '{"disputes":[{"id":"F-1","reason":"本来就该有"},{"id":"F-2","reason":"同上"}]}';
+  fix.hooks.started();
+  fix.hooks.acked();
+  fix.hooks.say(no, no);
+  fix.end();
+  await until(() => task(id).stage === 'review');
+  assert.deepEqual(
+    task(id).findings.map((f) => f.status),
+    ['disputed', 'disputed'],
+  );
+  assert.equal(runs.length, 3);
+  assert.equal(verdict(task(id)).ok, false);
+  assert.throws(() => w.dismiss(id, 'F-1', ' '), /理由/);
+  w.dismiss(id, 'F-1', '说得对');
+  assert.equal(verdict(task(id)).ok, false);
+  w.pursue(id);
+  const more = await until(() => runs[3]);
+  assert.match(more.input.text, /使用者看过了[\s\S]*F-2/);
+  assert.doesNotMatch(more.input.text, /F-1】/);
+  await finish(more, '好\n');
+  await answer(await until(() => runs[4]), []);
+  await until(() => task(id).stage === 'review');
+  assert.ok(verdict(task(id)).ok);
+  await w.shutdown();
+});
+
+test('评审期间使用者说的话留给开发者；重跑时服务停止，恢复后不用重新评审', async () => {
+  const { w, open, runs, create, task, reviewer } = await withReviewer();
+  const id = create('改文件', '', reviewer);
+  await finish(await until(() => runs[0]), '坏\n');
+  const look = await until(() => runs[1]);
+  await answer(look, [claim(`[ "$QJ_FAST" ] || sleep 76; ${BAD}`)]);
+  await until(() => task(id).findings.length);
+  await sleep(200);
+  await w.shutdown();
+  const back = await open();
+  assert.equal(task(id, back).state, 'interrupted');
+  assert.equal(task(id, back).findings[0].verdict, 'pending');
+  process.env['QJ_FAST'] = '1';
+  back.resume(id);
+  assert.match((await until(() => runs[2])).input.text, /评审发现/);
+  assert.equal(task(id, back).reviews.length, 1);
+  delete process.env['QJ_FAST'];
+  await back.shutdown();
+
+  const other = await withReviewer();
+  const k = other.create('改文件', '', other.reviewer);
+  await finish(await until(() => other.runs[0]), '好\n');
+  const r = await until(() => other.runs[1]);
+  await other.w.send(k, '顺便加一句');
+  assert.deepEqual(r.sent, []);
+  await answer(r, []);
+  assert.match((await until(() => other.runs[2])).input.text, /顺便加一句/);
+  await other.w.shutdown();
 });
 
 test('接口：令牌、来源和访问地址都要对，断线后按序号补发', async () => {

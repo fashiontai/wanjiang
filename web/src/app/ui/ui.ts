@@ -1,3 +1,4 @@
+import type { ReasonText } from './reason-dialog/reason-dialog';
 import { Dialog } from '@angular/cdk/dialog';
 import { ApplicationRef, Injectable, Type, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -78,9 +79,9 @@ export class Ui {
     const { ConfirmDialog } = await import('./confirm-dialog/confirm-dialog');
     return !!(await this.result<boolean>(ConfirmDialog, data, '28rem'));
   }
-  async askReason() {
+  async askReason(text: ReasonText | null = null) {
     const { ReasonDialog } = await import('./reason-dialog/reason-dialog');
-    return this.result<string>(ReasonDialog, null, '30rem');
+    return this.result<string>(ReasonDialog, text, '30rem');
   }
   async askRetry() {
     const { RetryDialog } = await import('./retry-dialog/retry-dialog');

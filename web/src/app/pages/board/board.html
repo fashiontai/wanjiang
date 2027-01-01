@@ -132,7 +132,7 @@
                       <a
                         [routerLink]="['/tasks', k.id]"
                         [queryParams]="{
-                          tab: wb.mode === 'demo' || k.verify ? 'evidence' : 'changes',
+                          tab: wb.mode === 'demo' || k.requires.length ? 'evidence' : 'changes',
                         }"
                         class="block rounded-xl border border-you-line bg-[#3a281a] px-3 py-2.5 text-you shadow-[0_-4px_12px_#0005] transition-colors hover:bg-[#4a3320]"
                       >
@@ -142,14 +142,18 @@
                             <q-face [shape]="a.shape" [color]="a.color" size="1.2rem" />
                             {{ a.name }}
                           }
-                          @if (k.verify && wb.verdict(k); as v) {
+                          @if (wb.mode === 'live' && k.requires.length && wb.verdict(k); as v) {
                             <span
                               class="text-xs"
-                              [class.text-ok]="v === 'passed'"
-                              [class.text-bad]="v === 'failed'"
-                              [class.text-dim]="v === 'none'"
+                              [class.text-ok]="v.state === 'passed'"
+                              [class.text-bad]="v.state === 'failed'"
+                              [class.text-dim]="v.state === 'none'"
                             >
-                              {{ v === 'none' ? z.live.unverified : z.verify[v] }}
+                              {{
+                                v.state === 'none'
+                                  ? z.live.unverified
+                                  : z.verify.verdict(v.state === 'passed', v.kinds)
+                              }}
                             </span>
                           }
                           <span class="ml-auto text-dim">{{ k.id }}</span>

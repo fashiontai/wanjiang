@@ -513,6 +513,10 @@ export class DemoWorkbench extends Workbench {
         tokens: 0,
         verify: '',
         baseline: null,
+        reviewerId: null,
+        reviews: [],
+        findings: [],
+        rounds: 0,
       };
       task.steps = toSteps(buildScript(task));
       this.emit({ type: 'task.created', task }, task);

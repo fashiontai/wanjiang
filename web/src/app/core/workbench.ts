@@ -114,10 +114,15 @@ export abstract class Workbench {
       (k) => !task.evidence.some((e) => e.kind === k && e.ok && e.commit === task.commit),
     );
   }
-  /** 当前提交的验证结果，没有跑过就是 none */
-  verdict(task: Task): 'passed' | 'failed' | 'none' {
-    const e = task.evidence.find((x) => x.kind === 'test' && x.commit === task.commit);
-    return e ? (e.ok ? 'passed' : 'failed') : 'none';
+  /** 当前提交的验证和评审结论。只要有一项没过就是没过，还缺结果就不能算通过 */
+  verdict(task: Task): { state: 'passed' | 'failed' | 'none'; kinds: EvidenceKind[] } {
+    const now = task.evidence.filter(
+      (e) => e.commit === task.commit && task.requires.includes(e.kind),
+    );
+    const bad = now.filter((e) => !e.ok).map((e) => e.kind);
+    if (bad.length) return { state: 'failed', kinds: bad };
+    const all = now.length > 0 && now.length === task.requires.length;
+    return { state: all ? 'passed' : 'none', kinds: task.requires };
   }
   /** 不能批准的原因；能批准返回 null */
   blocker(a: Approval): 'evidence' | 'stale' | null {

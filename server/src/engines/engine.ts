@@ -47,7 +47,8 @@ export interface RunHooks {
   /** 引擎开始处理输入。在此之前被打断，输入可能丢失 */
   acked(): void;
   log(level: LogLevel, text: string): void;
-  say(text: string): void;
+  /** raw 是没有打码的原文，只用来解析结构化结果，不能保存或显示 */
+  say(text: string, raw: string): void;
   steps(steps: Step[]): void;
   /** 用量。引擎按会话还是按轮次累计，由 usageScope 说明 */
   usage(tokens: number): void;

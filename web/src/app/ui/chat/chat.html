@@ -12,12 +12,17 @@
       }
       <div class="max-w-[72%]">
         <p
-          class="rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap"
+          class="max-h-96 overflow-y-auto rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap"
+          [class.border]="m.from === 'platform'"
+          [class.border-edge]="m.from === 'platform'"
           [class.bg-raise]="m.from === 'agent'"
           [class.bg-[#2f5fd0]]="m.from === 'you'"
           [textContent]="m.text"
         ></p>
         <p class="mt-1 text-xs text-faint" [class.text-right]="m.from === 'you'">
+          @if (m.from === 'platform') {
+            {{ z.live.platform }} ·
+          }
           {{ clock(m.at) }}
           @if (m.queued) {
             ·

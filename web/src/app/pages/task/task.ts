@@ -9,6 +9,7 @@ import { Diff } from '../../ui/diff/diff';
 import { EvidenceView } from '../../ui/evidence/evidence';
 import { Face } from '../../ui/face/face';
 import { Icon } from '../../ui/icon/icon';
+import { Reviews } from '../../ui/reviews/reviews';
 import { LogView } from '../../ui/log-view/log-view';
 import { StateBadge } from '../../ui/state-badge/state-badge';
 import { Verification } from '../../ui/verification/verification';
@@ -19,7 +20,18 @@ type Tab = (typeof TABS)[number];
 
 @Component({
   selector: 'q-task',
-  imports: [RouterLink, Chat, Diff, EvidenceView, Face, Icon, LogView, StateBadge, Verification],
+  imports: [
+    RouterLink,
+    Chat,
+    Diff,
+    EvidenceView,
+    Face,
+    Icon,
+    LogView,
+    Reviews,
+    StateBadge,
+    Verification,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block h-full' },
   templateUrl: './task.html',
@@ -66,10 +78,13 @@ export class TaskPage {
   );
 
   /** 真实工作区里，走过验证阶段不等于验证通过，以当前提交的结果为准 */
-  protected verdict(s: Stage): 'passed' | 'failed' | 'none' | null {
+  protected verdict(s: Stage) {
     if (!this.live || s !== 'verifying' || this.at() <= STAGES.indexOf('verifying')) return null;
     return this.wb.verdict(this.task()!);
   }
+  protected readonly tokens = computed(() =>
+    this.task()!.reviews.reduce((sum, r) => sum + r.tokens, this.task()!.tokens),
+  );
   protected count(x: Tab) {
     const k = this.task()!;
     return x === 'changes'

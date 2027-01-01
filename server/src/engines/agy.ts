@@ -304,7 +304,7 @@ export class Translator {
     const text = this.words.trim();
     this.words = '';
     this.speaking = null;
-    if (text) this.hooks.say(redact(text));
+    if (text) this.hooks.say(redact(text), text);
   }
 
   describe(u: any): string {

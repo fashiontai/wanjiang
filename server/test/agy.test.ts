@@ -16,7 +16,7 @@ function play(updates: object[]) {
     started: push('started'),
     acked: push('acked'),
     log: push('log'),
-    say: push('say'),
+    say: (text: string) => push('say')(text),
     steps: push('steps'),
     usage: push('usage'),
   } as unknown as RunHooks;

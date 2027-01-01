@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { touchedChecks } from '../../shared/checks.ts';
 import { groupFromDraft } from '../../shared/groups.ts';
 import type {
   Agent,
   CheckRun,
   EngineId,
+  Evidence,
   EnginePatch,
   EventBody,
+  Finding,
   GroupDraft,
   Project,
   RetryMode,
@@ -16,7 +19,7 @@ import type {
   WorkEvent,
   WorkState,
 } from '../../shared/model.ts';
-import { applyEvent } from '../../shared/reducer.ts';
+import { applyEvent, required } from '../../shared/reducer.ts';
 import { NO_PUSH, redact, splitCommand, tail } from './engines/command.ts';
 import type { EngineAdapter, EngineRun, RunHooks, RunResult } from './engines/engine.ts';
 import { messageOf, UserError } from './errors.ts';
@@ -36,6 +39,18 @@ import {
   type Tree,
 } from './git.ts';
 import { killTree, listProcs } from './procs.ts';
+import {
+  AnswerError,
+  correction,
+  feedback,
+  judge,
+  parseDisputes,
+  parseReview,
+  placeFiles,
+  reviewBrief,
+  type Rerun,
+  type ReviewAnswer,
+} from './review.ts';
 import { replay } from './seed.ts';
 import { failure, runScript, SCRIPT_MARK, unrunnable, type ScriptInput } from './script.ts';
 import type { EventStore } from './store.ts';
@@ -48,6 +63,7 @@ export interface NewTask {
   agentId: string;
   projectId: string;
   verify: string;
+  reviewerId: string | null;
 }
 export type ProjectPatch = Partial<Pick<Project, 'setup' | 'fenced' | 'ports'>>;
 
@@ -62,9 +78,16 @@ interface Live {
   abort: AbortController;
   /** 结束后要马上再跑一轮 */
   again?: boolean;
+  /** 现在跑的是评审者，使用者的话不能发给它 */
+  reviewing?: boolean;
+  /** 开发者这一轮说过的原话，只用来找异议 */
+  said: string;
   done: Promise<void>;
 }
 
+/** 已经证实、还没有了结的意见 */
+const unsettled = (f: Finding) =>
+  f.verdict === 'confirmed' && (f.status === 'open' || f.status === 'disputed');
 /** 使用者填的命令只收一行 */
 const oneLine = (text: string) => {
   const command = text.trim();
@@ -75,6 +98,11 @@ const oneLine = (text: string) => {
 const uid = () => randomUUID().slice(0, 8);
 /** 验证命令最长运行多久。测试停在监听模式时要能自己结束 */
 const VERIFY_MS = 30 * 60_000;
+const REPRO_MS = 5 * 60_000;
+/** 平台最多自动退回几轮，之后交给使用者 */
+const ROUNDS = 2;
+/** 评审结果格式不对时，最多让它重交几次 */
+const CORRECTIONS = 2;
 /** 命令可能是被断网沙箱拦下的，而不是代码有问题 */
 const FENCED_OFF =
   /operation not permitted|EPERM|ENOTFOUND|EAI_AGAIN|ENETUNREACH|getaddrinfo|could not resolve|unable to resolve|unknown ?host/i;
@@ -283,10 +311,12 @@ export class Workshop {
     if (!input.title.trim()) throw new UserError('请写清楚要做什么');
     const agent = this.agent(input.agentId);
     if (agent.role === 'lead') throw new UserError('主管不直接做任务，请交给其他成员');
+    if (agent.role === 'reviewer') throw new UserError('审查成员只负责评审，请交给其他成员');
     if (!agent.groupId) throw new UserError(`${agent.name}还没有加入小组`);
     if (!this.state.projects.some((p) => p.id === input.projectId))
       throw new UserError('请先选择项目');
     const verify = oneLine(input.verify ?? '');
+    const reviewerId = this.reviewer(input.reviewerId ?? null);
     const id = `N-${Math.max(0, ...this.state.tasks.map((t) => Number(t.id.slice(2)))) + 1}`;
     const task: Task = {
       id,
@@ -309,13 +339,17 @@ export class Workshop {
       commit: null,
       changes: [],
       evidence: [],
-      requires: verify ? ['test'] : [],
+      requires: required(verify, reviewerId),
       error: null,
       deliveredAt: null,
       sessionId: null,
       tokens: 0,
       verify,
       baseline: null,
+      reviewerId,
+      reviews: [],
+      findings: [],
+      rounds: 0,
     };
     this.emit({ type: 'task.created', task }, id);
     this.schedule();
@@ -362,6 +396,7 @@ export class Workshop {
     )
       throw new UserError('任务还在运行，不能重试');
     this.ensureReady(t);
+    if (t.rounds) this.emit({ type: 'round', count: 0 }, taskId);
     this.launch(taskId, mode, true);
   }
 
@@ -374,11 +409,52 @@ export class Workshop {
     if (verify !== t.verify) this.emit({ type: 'task.verify', command: verify }, taskId);
   }
 
-  /** 不动代码，只把验证命令再跑一遍 */
+  private reviewer(id: string | null): string | null {
+    if (id && this.agent(id).role !== 'reviewer')
+      throw new UserError('评审要交给职责是「审查」的成员');
+    return id || null;
+  }
+
+  setReviewer(taskId: string, id: string | null) {
+    const t = this.task(taskId);
+    if (this.live.has(taskId)) throw new UserError('任务还在运行，先暂停再换评审者');
+    if (['finished', 'cancelled'].includes(t.state)) throw new UserError('任务已经结束');
+    const reviewerId = this.reviewer(id);
+    if (reviewerId === t.reviewerId) return;
+    this.emit({ type: 'task.reviewer', reviewerId }, taskId);
+    if (t.commit && t.reviews.length) this.conclude(taskId);
+  }
+
+  /** 使用者认为这条意见不用改 */
+  dismiss(taskId: string, findingId: string, reason: string) {
+    const t = this.task(taskId);
+    if (this.live.has(taskId)) throw new UserError('任务还在运行，等它停下再决定');
+    const f = t.findings.find((x) => x.id === findingId);
+    if (!f || !unsettled(f)) throw new UserError('这条意见已经处理过了');
+    if (!reason.trim()) throw new UserError('请写一句不用改的理由');
+    this.emit({ type: 'finding', id: f.id, patch: { status: 'dismissed', reason } }, taskId);
+    this.conclude(taskId);
+  }
+
+  /** 使用者认为没解决的意见都成立，让开发者接着改 */
+  pursue(taskId: string) {
+    const t = this.task(taskId);
+    const list = t.findings.filter(unsettled);
+    if (this.live.has(taskId)) throw new UserError('任务还在运行，等它停下再决定');
+    if (!list.length) throw new UserError('没有需要改的意见');
+    this.ensureReady(t);
+    for (const f of list)
+      this.emit({ type: 'finding', id: f.id, patch: { status: 'open', reason: '' } }, taskId);
+    this.emit({ type: 'round', count: 0 }, taskId);
+    this.tell(taskId, feedback(list, true));
+    this.launch(taskId, 'continue', true);
+  }
+
+  /** 不动代码，把验证命令再跑一遍；还缺评审时接着评审 */
   verify(taskId: string) {
     const t = this.task(taskId);
     if (this.live.has(taskId)) throw new UserError('任务还在运行');
-    if (!t.verify) throw new UserError('这个任务没有填验证命令');
+    if (!t.verify && !t.reviewerId) throw new UserError('这个任务没有填验证命令，也没有评审者');
     const done = t.stage === 'review' && t.state === 'waiting';
     if (!t.commit || !(done || t.stage === 'verifying'))
       throw new UserError('还没有可以验证的改动');
@@ -393,7 +469,7 @@ export class Workshop {
     if (['finished', 'cancelled'].includes(t.state))
       throw new UserError('任务已经结束，不能再发消息');
     const run = this.live.get(taskId);
-    const delivered = !!run?.engine && !run.stop && (await run.engine.send(text));
+    const delivered = !!run?.engine && !run.stop && !run.reviewing && (await run.engine.send(text));
     this.emit({ type: 'chat', from: 'you', text, queued: !delivered }, taskId);
     // 做完之后再发消息，就是让它接着改
     if (
@@ -403,6 +479,7 @@ export class Workshop {
       this.task(taskId).state === 'waiting'
     ) {
       this.ensureReady(t);
+      this.emit({ type: 'round', count: 0 }, taskId);
       this.launch(taskId, 'continue', true);
     }
   }
@@ -470,6 +547,7 @@ export class Workshop {
       taskId,
       agentId: this.task(taskId).assigneeId,
       asks: new Map(),
+      said: '',
       abort: new AbortController(),
       done: Promise.resolve(),
     };
@@ -718,8 +796,7 @@ export class Workshop {
     const id = run.taskId;
     const { verify: command, projectId } = this.task(id);
     const project = this.state.projects.find((p) => p.id === projectId)!;
-    const cwd = this.worktree(id).check!.path;
-    const fenced = project.fenced && hasSandbox();
+    const fenced = this.fenced(projectId);
     // 原始代码不用问；Agent 改过的代码没有沙箱时，每次都要使用者同意
     if (commit && !fenced) {
       const ok = await this.ask(run, {
@@ -734,19 +811,52 @@ export class Workshop {
         return null;
       }
     }
-    const blocked = fenced ? (await busyPorts()).filter((p) => !project.ports.includes(p)) : [];
+    const from = Date.now();
+    const result = await this.boxed(run, command, label, VERIFY_MS);
+    if (run.stop) return null;
+    const why = failure(result);
+    const suspect = !!why && fenced && FENCED_OFF.test(result.output);
+    const hint = suspect
+      ? '。输出里有被拒绝或连不上网的报错，可能是断网沙箱造成的，可以在「代码与工作树」里调整'
+      : '';
+    const checked: CheckRun = {
+      command: redact(command),
+      code: result.code,
+      ok: !why,
+      result: why ? `${why}${hint}` : '通过',
+      seconds: Math.round((Date.now() - from) / 100) / 10,
+      output: redact(tail(result.output, 60)),
+      fenced,
+      suspect,
+    };
+    const shown = tail(checked.output, why ? 20 : undefined);
+    if (shown) this.emit({ type: 'log', level: 'info', text: shown }, id);
+    return { run: checked, unrunnable: unrunnable(result) };
+  }
+
+  private fenced(projectId: string) {
+    return this.state.projects.find((p) => p.id === projectId)!.fenced && hasSandbox();
+  }
+
+  /** 在验证用的工作树里运行命令，能用沙箱就断网、限制写入 */
+  private async boxed(run: Live, command: string, label: string, timeoutMs: number) {
+    const id = run.taskId;
+    const { projectId } = this.task(id);
+    const { ports } = this.state.projects.find((p) => p.id === projectId)!;
+    const cwd = this.worktree(id).check!.path;
+    const fenced = this.fenced(projectId);
+    const blocked = fenced ? (await busyPorts()).filter((p) => !ports.includes(p)) : [];
     this.emit({ type: 'run.state', state: 'running' }, id);
     this.emit({ type: 'activity', text: label }, id);
     this.emit({ type: 'log', level: 'cmd', text: redact(command) }, id);
-    const from = Date.now();
     const common = this.script(run, label);
-    const result = await runScript({
+    return runScript({
       ...common,
       command,
       cwd,
       // 多数测试工具看到 CI 就不会进入监听模式
       env: { ...common.env, CI: 'true' },
-      timeoutMs: VERIFY_MS,
+      timeoutMs,
       tidy: true,
       ...(fenced
         ? {
@@ -764,24 +874,301 @@ export class Workshop {
           }
         : {}),
     });
+  }
+
+  // ---- 评审 ----
+
+  /** 平台对开发者说的话。没有在运行时先存着，下一轮开头送到 */
+  private tell(taskId: string, text: string) {
+    this.emit({ type: 'chat', from: 'platform', text: redact(text), queued: true }, taskId);
+  }
+
+  /** 自动退回给开发者改。超过轮数就停下，由使用者决定 */
+  private sendBack(run: Live, text: string) {
+    const { rounds } = this.task(run.taskId);
+    if (rounds >= ROUNDS) {
+      const note = `已经自动退回 ${ROUNDS} 轮还没改好，停下来等你决定`;
+      return this.emit({ type: 'log', level: 'warn', text: note }, run.taskId);
+    }
+    this.emit({ type: 'round', count: rounds + 1 }, run.taskId);
+    this.tell(run.taskId, text);
+  }
+
+  private reviewDue(t: Task) {
+    return !!t.reviewerId && !t.reviews.some((r) => r.commit === t.commit && !r.missing);
+  }
+
+  /** 验证和评审当前提交，返回没法进行的原因。需要修改时会留下给开发者的话 */
+  private async inspect(run: Live): Promise<string | null> {
+    const id = run.taskId;
+    if (this.task(id).verify) {
+      const problem = await this.examine(run);
+      if (problem || run.stop) return problem;
+      const t = this.task(id);
+      const got = t.evidence.find((e) => e.kind === 'test' && e.commit === t.commit)?.run;
+      if (got && !got.ok) {
+        // 跑不起来、超时或被沙箱拦下，改代码解决不了
+        if (got.code && !got.suspect && got.code !== 126 && got.code !== 127)
+          this.sendBack(
+            run,
+            [
+              '平台运行验证命令，没有通过。请找出原因并改好，不要改松测试，也不要改验证命令。',
+              '如果原始代码上就没通过，而且和这个任务无关，就不要动，直接说明原因。',
+              `命令：${got.command}`,
+              `结果：${got.result}`,
+              `原始代码上：${t.baseline?.result ?? '没有试跑'}`,
+              `输出的最后部分：\n${got.output}`,
+            ].join('\n'),
+          );
+        return null;
+      }
+    }
+    if (!this.task(id).reviewerId) return null;
+    const problem = await this.ensureCheck(run);
+    if (problem || run.stop) return problem;
+
+    // 先看上次的意见改好没有，没改好就不急着再评审
+    await this.recheck(run);
     if (run.stop) return null;
-    const why = failure(result);
-    const hint =
-      why && fenced && FENCED_OFF.test(result.output)
-        ? '。输出里有被拒绝或连不上网的报错，可能是断网沙箱造成的，可以在「代码与工作树」里调整'
-        : '';
-    const checked: CheckRun = {
-      command: redact(command),
-      code: result.code,
-      ok: !why,
-      result: why ? `${why}${hint}` : '通过',
-      seconds: Math.round((Date.now() - from) / 100) / 10,
-      output: redact(tail(result.output, 60)),
-      fenced,
+    if (!this.task(id).findings.some((f) => unsettled(f) && f.status === 'open')) {
+      if (this.reviewDue(this.task(id))) await this.review(run);
+      if (run.stop) return null;
+      await this.judgePending(run);
+      if (run.stop) return null;
+    }
+    this.conclude(id);
+    const open = this.task(id).findings.filter((f) => unsettled(f) && f.status === 'open');
+    if (open.length) this.sendBack(run, feedback(open, false));
+    return null;
+  }
+
+  /** 让评审者看当前提交。交不回合格的结果时记成缺失，不算通过 */
+  private async review(run: Live) {
+    const id = run.taskId;
+    const t = this.task(id);
+    const w = this.worktree(id);
+    const tree = this.tree(t, w.check!.path);
+    const agent = this.agent(t.reviewerId!);
+    const engine = this.engine(agent.engine);
+    const used = { tokens: 0 };
+    let missing = '';
+    let answer: ReviewAnswer | null = null;
+    if (engine.status !== 'ready') {
+      missing = `${engine.name} 现在不可用：${engine.detail || '请先到设置里检测'}`;
+    } else {
+      this.emit({ type: 'run.state', state: 'running' }, id);
+      this.emit({ type: 'activity', text: `${agent.name}正在评审` }, id);
+      this.emit(
+        { type: 'log', level: 'info', text: `${agent.name}（${engine.name}）开始评审` },
+        id,
+      );
+      await checkoutAt(tree, t.commit!);
+      run.reviewing = true;
+      try {
+        answer = await this.askReviewer(run, agent, used);
+      } catch (e) {
+        missing = messageOf(e);
+      } finally {
+        run.reviewing = false;
+        await run.engine?.close();
+        run.engine = undefined;
+      }
+    }
+    if (run.stop) return;
+    if (missing) this.emit({ type: 'log', level: 'warn', text: `评审缺失：${missing}` }, id);
+    const first = this.task(id).findings.length + 1;
+    const findings = (answer?.findings ?? []).map((f, i): Finding => ({
+      ...f,
+      id: `F-${first + i}`,
+      verdict: 'pending',
+      note: '',
+      output: '',
+      status: 'open',
+      reason: '',
+    }));
+    this.emit(
+      {
+        type: 'review',
+        review: {
+          id: `rv-${uid()}`,
+          commit: t.commit!,
+          reviewerId: agent.id,
+          engine: agent.engine,
+          sameEngine: agent.engine === this.agent(t.assigneeId).engine,
+          checked: (answer?.checked ?? []).map(redact),
+          missing: missing || null,
+          tokens: used.tokens,
+        },
+        findings,
+      },
+      id,
+    );
+  }
+
+  /** 运行评审者，格式不对就让它在同一个会话里重交。中途停下时返回 null */
+  private async askReviewer(
+    run: Live,
+    agent: Agent,
+    used: { tokens: number },
+  ): Promise<ReviewAnswer | null> {
+    const id = run.taskId;
+    const t = this.task(id);
+    const w = this.worktree(id);
+    const engine = this.engine(agent.engine);
+    const adapter = this.adapters[agent.engine]!;
+    const last = t.reviews.filter((r) => !r.missing).at(-1);
+    let text = reviewBrief(
+      t,
+      last?.commit ?? w.base.slice(0, 10),
+      touchedChecks(t.changes),
+      !!last,
+    );
+    let sessionId: string | null = null;
+    for (let n = 0; ; n++) {
+      let said = '';
+      const before = used.tokens;
+      run.engine = await adapter.run(
+        {
+          command: engine.command,
+          cwd: w.check!.path,
+          repo: this.tree(t, '').repo,
+          text,
+          sessionId,
+          model: agent.model && agent.model !== '引擎默认' ? agent.model : null,
+          // 要能新建复现文件。这个工作树里的东西之后都会丢掉
+          permission: agent.permission === 'ask' ? 'ask' : 'write',
+          instructions: `${agent.instructions}\n你是代码评审者，只找错误，不修改已有代码。不要提交、推送或切换分支。`,
+          env: { ...NO_PUSH, PORT: String(w.port) },
+          home: this.home,
+          signal: run.abort.signal,
+        },
+        {
+          ...this.hooks(run, engine.command, 0),
+          session: (s) => (sessionId = s),
+          started: () => {},
+          acked: () => {},
+          steps: () => {},
+          usage: (n) => (used.tokens = adapter.usageScope === 'turn' ? before + n : n),
+          say: (shown, raw) => {
+            said += `\n${raw}`;
+            if (!raw.includes('"findings"'))
+              this.emit({ type: 'log', level: 'info', text: `${agent.name}：${shown}` }, id);
+          },
+        },
+      );
+      if (run.stop) await this.halt(run);
+      const result = await run.engine.result;
+      await run.engine.close();
+      if (run.stop) return null;
+      if (result.status !== 'completed') throw new Error(result.error || '引擎意外停止');
+      try {
+        return parseReview(said);
+      } catch (e) {
+        if (!(e instanceof AnswerError)) throw e;
+        if (n >= CORRECTIONS) throw new Error(`交回的结果一直不合格：${e.message}`);
+        const note = `${agent.name}交回的结果格式不对，让它重交：${e.message}`;
+        this.emit({ type: 'log', level: 'warn', text: note }, id);
+        text = correction(e.message);
+      }
+    }
+  }
+
+  /** 平台重跑新意见。只有证实了的才算数 */
+  private async judgePending(run: Live) {
+    const id = run.taskId;
+    for (const f of this.task(id).findings.filter((x) => x.verdict === 'pending')) {
+      const runs: Rerun[] = [];
+      for (let n = 0; n < 2 && !runs[0]?.broken; n++) {
+        runs.push(await this.reproduce(run, f, `重跑 ${f.id}`, false, n === 0));
+        if (run.stop) return;
+      }
+      const { verdict, note } = judge(runs, f.proof);
+      const { output } = runs.at(-1)!;
+      this.emit({ type: 'finding', id: f.id, patch: { verdict, note, output } }, id);
+      const level = verdict === 'confirmed' ? 'warn' : 'info';
+      this.emit({ type: 'log', level, text: `${f.id} ${f.title}：${note}` }, id);
+    }
+  }
+
+  /** 代码改过之后，用原来的复现命令看问题还在不在 */
+  private async recheck(run: Live) {
+    const id = run.taskId;
+    const open = this.task(id).findings.filter((f) => unsettled(f) && f.status === 'open');
+    for (const f of open) {
+      const got = await this.reproduce(run, f, `复查 ${f.id}`, true, true);
+      if (run.stop) return;
+      const fixed = !got.broken && got.code === 0;
+      const note = fixed
+        ? '同一条复现命令通过了'
+        : got.broken
+          ? `没法复查：${got.broken}`
+          : `问题还在（退出码 ${got.code}）`;
+      const patch: Partial<Finding> = { note, output: got.output };
+      if (fixed) patch.status = 'fixed';
+      this.emit({ type: 'finding', id: f.id, patch }, id);
+      const level = fixed ? 'ok' : 'warn';
+      this.emit({ type: 'log', level, text: `${f.id} ${f.title}：${note}` }, id);
+    }
+  }
+
+  /** 在干净的当前提交上放入复现文件，运行一次复现命令 */
+  private async reproduce(
+    run: Live,
+    f: Finding,
+    label: string,
+    overwrite: boolean,
+    asks: boolean,
+  ): Promise<Rerun> {
+    const id = run.taskId;
+    const t = this.task(id);
+    const tree = this.tree(t, this.worktree(id).check!.path);
+    const fenced = this.fenced(t.projectId);
+    const broken = (why: string): Rerun => ({ code: null, broken: why, output: '' });
+    if (!fenced && asks) {
+      const added = f.files.length ? `它会新建 ${f.files.map((x) => x.path).join('、')}。` : '';
+      const ok = await this.ask(run, {
+        byPlatform: true,
+        title: '重跑评审者的复现命令',
+        command: redact(f.command),
+        reason: `${f.id} ${f.title}。没有沙箱，命令和复现文件都是评审者写的，权限和你自己在终端里运行一样。${added}`,
+      });
+      if (!ok) return broken('你没有同意运行');
+    }
+    await checkoutAt(tree, t.commit!);
+    const refused = await placeFiles(tree.dir, f.files, overwrite);
+    if (refused) return broken(refused);
+    const got = await this.boxed(run, f.command, label, REPRO_MS);
+    if (run.stop) return broken('已停止');
+    await checkoutAt(tree, t.commit!);
+    const output = redact(tail(got.output, 40));
+    if (unrunnable(got)) return { code: got.code, broken: failure(got)!, output };
+    if (got.code && fenced && FENCED_OFF.test(got.output))
+      return { code: got.code, broken: '像是被断网沙箱拦下的', output };
+    return { code: got.code, broken: '', output };
+  }
+
+  /** 把评审的现状记成证据。还有没了结的意见，或评审缺失，就不算通过 */
+  private conclude(id: string) {
+    const t = this.task(id);
+    if (!t.reviewerId || !t.commit) return;
+    const left = t.findings.filter(unsettled).length;
+    const review = t.reviews.filter((r) => r.commit === t.commit).at(-1);
+    const real = t.findings.filter((f) => f.verdict === 'confirmed').length;
+    const summary = () => {
+      if (left) return `还有 ${left} 条意见没解决`;
+      if (!review) return '当前代码还没有评审';
+      if (review.missing) return `评审缺失：${review.missing}`;
+      return real ? `${real} 条证实的意见都处理了` : '没有证实的问题';
     };
-    const shown = tail(checked.output, why ? 20 : undefined);
-    if (shown) this.emit({ type: 'log', level: 'info', text: shown }, id);
-    return { run: checked, unrunnable: unrunnable(result) };
+    const evidence: Evidence = {
+      id: `ev-${uid()}`,
+      kind: 'review',
+      title: `${this.agent(t.reviewerId).name}评审`,
+      ok: !left && !!review && !review.missing,
+      commit: t.commit,
+      summary: summary(),
+    };
+    this.emit({ type: 'evidence', evidence }, id);
   }
 
   private hooks(run: Live, command: string, usedBefore: number): RunHooks {
@@ -804,7 +1191,10 @@ export class Workshop {
         if (level === 'cmd' && !run.stop)
           this.emit({ type: 'activity', text: text.split('\n')[0].slice(0, 80) }, id);
       },
-      say: (text) => this.emit({ type: 'chat', from: 'agent', text }, id),
+      say: (text, raw) => {
+        run.said += `\n${raw}`;
+        this.emit({ type: 'chat', from: 'agent', text }, id);
+      },
       steps: (steps) => this.emit({ type: 'steps', steps }, id),
       usage: (tokens) => this.emit({ type: 'usage', tokens: usedBefore + tokens }, id),
       approve: (r) => this.ask(run, r),
@@ -924,23 +1314,41 @@ export class Workshop {
         this.emit({ type: 'log', level: 'warn', text: '这一轮没有改动任何文件' }, id);
       }
     }
+    this.hearDisputes(run);
     // 这一轮快结束时说的话，引擎可能没接住，接着再跑一轮
     if (this.again(run)) return;
 
     const t = this.task(id);
     const fresh = !t.evidence.some((e) => e.kind === 'test' && e.commit === t.commit);
-    if (t.verify && t.commit && (t.stage === 'verifying' || fresh)) {
+    const due =
+      t.stage === 'verifying' ||
+      (!!t.verify && fresh) ||
+      this.reviewDue(t) ||
+      t.findings.some((f) => unsettled(f) && f.status === 'open');
+    if (t.commit && (t.verify || t.reviewerId) && due) {
       if (t.stage !== 'verifying')
         this.emit({ type: 'task.stage', stage: 'verifying', steps: t.steps }, id);
-      const problem = await this.examine(run);
+      const problem = await this.inspect(run);
       if (this.stopped(run)) return;
       if (problem) return this.fail(run, problem);
-      // 验证期间说的话
+      // 平台要退回修改，或者使用者在这期间说了话
       if (this.again(run)) return;
     }
     this.release(run);
     this.emit({ type: 'run.state', state: 'waiting' }, id);
     this.emit({ type: 'task.stage', stage: 'review', steps: this.task(id).steps }, id);
+  }
+
+  /** 开发者不认同的意见，交给使用者裁决，不再来回改 */
+  private hearDisputes(run: Live) {
+    const open = this.task(run.taskId).findings.filter((f) => unsettled(f) && f.status === 'open');
+    for (const { id, reason } of parseDisputes(run.said)) {
+      if (!open.some((f) => f.id === id)) continue;
+      const patch = { status: 'disputed' as const, reason: redact(reason) };
+      this.emit({ type: 'finding', id, patch }, run.taskId);
+      const text = `开发者不认同 ${id}，等你裁决`;
+      this.emit({ type: 'log', level: 'warn', text }, run.taskId);
+    }
   }
 
   private again(run: Live): boolean {
@@ -1005,7 +1413,7 @@ export class Workshop {
     const events = this.state.events.filter((e) => e.taskId === taskId);
     const from = events.findLast((e) => e.type === 'turn.input')?.seq ?? 0;
     return events.flatMap((e) =>
-      e.type === 'chat' && e.from === 'you' && e.queued && e.seq > from ? [e.text] : [],
+      e.type === 'chat' && e.from !== 'agent' && e.queued && e.seq > from ? [e.text] : [],
     );
   }
 

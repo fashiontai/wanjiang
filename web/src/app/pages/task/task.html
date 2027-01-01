@@ -83,16 +83,18 @@
           [class.text-you]="s === k.stage && s === 'review'"
         >
           @if (verdict(s); as v) {
-            @if (v === 'none') {
+            @if (v.state === 'none') {
               {{ z.live.unverified }}
             } @else {
               <q-icon
-                [name]="v === 'passed' ? 'check' : 'close'"
+                [name]="v.state === 'passed' ? 'check' : 'close'"
                 size="0.95rem"
-                [class.text-ok]="v === 'passed'"
-                [class.text-bad]="v === 'failed'"
+                [class.text-ok]="v.state === 'passed'"
+                [class.text-bad]="v.state === 'failed'"
               />
-              <span [class.text-bad]="v === 'failed'">{{ z.verify[v] }}</span>
+              <span [class.text-bad]="v.state === 'failed'">
+                {{ z.verify.verdict(v.state === 'passed', v.kinds) }}
+              </span>
             }
           } @else {
             @if (i < at() || k.stage === 'done') {
@@ -256,7 +258,7 @@
                 </dd>
                 @if (live) {
                   <dt>{{ z.live.tokens }}</dt>
-                  <dd class="tabular-nums">{{ z.live.tokensValue(k.tokens) }}</dd>
+                  <dd class="tabular-nums">{{ z.live.tokensValue(tokens()) }}</dd>
                   <dt>{{ z.live.session }}</dt>
                   <dd class="font-mono break-all">{{ k.sessionId ?? z.common.none }}</dd>
                 }
@@ -286,6 +288,7 @@
         @case ('evidence') {
           @if (live) {
             <q-verification class="p-5" [task]="k" />
+            <q-reviews class="px-5 pb-5" [task]="k" />
           } @else {
             <q-evidence class="p-5" [task]="k" />
           }

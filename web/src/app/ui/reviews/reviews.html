@@ -1,0 +1,140 @@
+<section class="card grid gap-2 p-4 text-sm">
+  <label class="font-semibold" for="r-who">{{ t.title }}</label>
+  @if (options().length > 1) {
+    <div class="flex gap-2">
+      <q-select
+        class="w-72"
+        inputId="r-who"
+        [options]="options()"
+        [value]="task().reviewerId ?? ''"
+        [disabled]="!idle()"
+        (valueChange)="wb.setReviewer(task().id, $event)"
+      />
+      @if (task().reviewerId && task().commit && !current()) {
+        <button type="button" class="btn" [disabled]="!done()" (click)="wb.verify(task().id)">
+          <q-icon name="retry" size="1rem" />
+          {{ t.again }}
+        </button>
+      }
+    </div>
+  } @else {
+    <p class="text-dim">{{ t.noReviewer }}</p>
+  }
+  <p class="leading-relaxed text-dim">{{ t.note }}</p>
+  @if (suspects().length) {
+    <p class="flex gap-2 text-you">
+      <q-icon name="alert" size="1rem" class="mt-0.5 flex-none" />
+      {{ t.touched(suspects().join('、')) }}
+    </p>
+  }
+  @if (task().rounds) {
+    <p class="text-dim">{{ t.rounds(task().rounds) }}</p>
+  }
+  @if (last(); as r) {
+    <div class="mt-1 border-t border-line pt-3">
+      <p [class.text-bad]="r.missing">
+        {{ r.missing ? t.missing(r.missing) : t.by(who(r.reviewerId), wb.engine(r.engine).name) }}
+        @if (r.sameEngine) {
+          <span class="chip ml-1">{{ t.same }}</span>
+        }
+        @if (!r.missing && !current()) {
+          <span class="text-you">{{ t.stale }}</span>
+        }
+      </p>
+      @if (r.checked.length) {
+        <p class="mt-2 text-dim">{{ t.checked }}</p>
+        <ul class="mt-1 grid list-disc gap-1 pl-5 text-dim">
+          @for (c of r.checked; track $index) {
+            <li>{{ c }}</li>
+          }
+        </ul>
+      }
+      @if (!r.missing && !task().findings.length) {
+        <p class="mt-2 text-ok">{{ t.clean }}</p>
+      }
+    </div>
+  }
+</section>
+
+@if (left() && done()) {
+  <div
+    class="mt-3 flex items-center gap-3 rounded-xl border border-you-line bg-you-bg px-4 py-3 text-sm text-you"
+  >
+    <span class="flex-1">{{ t.decide(left()) }}</span>
+    <button type="button" class="btn" (click)="wb.pursue(task().id)">{{ t.pursue }}</button>
+  </div>
+}
+
+<ng-template #card let-f>
+  <h3 class="flex items-start gap-2 font-semibold">
+    <span class="flex-none text-faint">{{ f.id }}</span>
+    <span class="min-w-0 flex-1">{{ f.title }}</span>
+    <span
+      class="flex-none text-sm font-normal"
+      [class.text-ok]="mark(f).tone === 'ok'"
+      [class.text-bad]="mark(f).tone === 'bad'"
+      [class.text-you]="mark(f).tone === 'you'"
+      [class.text-dim]="mark(f).tone === 'dim'"
+    >
+      {{ mark(f).text }}
+    </span>
+  </h3>
+  <dl class="mt-3 grid grid-cols-[6rem_minmax(0,1fr)] gap-y-2 text-sm [&_dt]:text-dim">
+    <dt>{{ t.violates }}</dt>
+    <dd>{{ f.violates }}</dd>
+    <dt>{{ t.expected }}</dt>
+    <dd>{{ f.expected }}</dd>
+    <dt>{{ t.command }}</dt>
+    <dd class="font-mono break-all">{{ f.command }}</dd>
+    @if (f.note) {
+      <dt>{{ t.rerun }}</dt>
+      <dd>{{ f.note }}</dd>
+    }
+    @if (f.reason) {
+      <dt>{{ f.status === 'disputed' ? t.dispute : t.why }}</dt>
+      <dd [class.text-you]="f.status === 'disputed'">{{ f.reason }}</dd>
+    }
+  </dl>
+  @if (f.output || f.files.length) {
+    <details class="mt-3 text-sm">
+      <summary class="cursor-pointer text-dim hover:text-ink">{{ t.details }}</summary>
+      @for (x of f.files; track x.path) {
+        <p class="mt-3 font-mono text-xs text-dim">{{ x.path }}</p>
+        <pre
+          class="mt-1 max-h-60 overflow-auto rounded-lg bg-black/30 px-3 py-2 font-mono text-xs leading-relaxed"
+          tabindex="0"
+          [textContent]="x.content"
+        ></pre>
+      }
+      @if (f.output) {
+        <p class="mt-3 text-xs text-dim">{{ z.verify.output }}</p>
+        <pre
+          class="mt-1 max-h-60 overflow-auto rounded-lg bg-black/30 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+          tabindex="0"
+          [textContent]="f.output"
+        ></pre>
+      }
+    </details>
+  }
+</ng-template>
+
+@for (f of confirmed(); track f.id) {
+  <section class="card mt-3 p-4">
+    <ng-container [ngTemplateOutlet]="card" [ngTemplateOutletContext]="{ $implicit: f }" />
+    @if (canRule(f)) {
+      <button type="button" class="btn mt-3" (click)="dismiss(f)">{{ t.dismiss }}</button>
+    }
+  </section>
+}
+@if (others().length) {
+  <details class="mt-3">
+    <summary class="cursor-pointer px-1 text-sm text-dim hover:text-ink">
+      {{ t.others(others().length) }}
+    </summary>
+    @for (f of others(); track f.id) {
+      <section class="card mt-3 p-4">
+        <ng-container [ngTemplateOutlet]="card" [ngTemplateOutletContext]="{ $implicit: f }" />
+      </section>
+    }
+  </details>
+}

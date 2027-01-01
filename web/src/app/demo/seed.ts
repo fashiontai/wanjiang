@@ -571,6 +571,10 @@ export function createSeed(now: number): WorkState {
       tokens: 0,
       verify: '',
       baseline: null,
+      reviewerId: null,
+      reviews: [],
+      findings: [],
+      rounds: 0,
     };
     const script =
       r.stage === 'verifying' || r.stage === 'review' || r.stage === 'done'

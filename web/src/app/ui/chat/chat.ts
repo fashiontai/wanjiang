@@ -42,7 +42,14 @@ export class Chat {
       .events.filter((e) => (t ? e.taskId === t.id : !e.taskId && e.agentId === this.agent().id));
     // 排队的消息在任务恢复运行后视为已送达
     const resumed =
-      list.filter((e) => e.type === 'run.state' && e.state === 'running').at(-1)?.seq ?? 0;
+      list
+        .filter((e) =>
+          // 真实工作区以实际发给引擎的那一刻为准；平台自己验证时也会显示运行中
+          this.wb.mode === 'live'
+            ? e.type === 'turn.input'
+            : e.type === 'run.state' && e.state === 'running',
+        )
+        .at(-1)?.seq ?? 0;
     return list.flatMap((e) =>
       e.type === 'chat'
         ? [
@@ -66,6 +73,7 @@ export class Chat {
     });
   }
   protected hint(t: Task) {
+    if (this.wb.mode === 'live' && t.stage === 'verifying') return zh.live.chatChecking;
     if (t.state === 'running') return zh.task.chatHint;
     const review = this.wb.mode === 'live' && t.stage === 'review' && t.state === 'waiting';
     return review ? zh.live.chatReview : zh.task.chatQueued;

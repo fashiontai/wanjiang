@@ -45,6 +45,20 @@
         />
         <p id="d-verify-note" class="mt-1.5 text-xs text-dim">{{ t.verifyNote }}</p>
       </div>
+      <div>
+        <label class="label" for="d-reviewer">{{ t.reviewer }}</label>
+        @if (reviewers().length > 1) {
+          <q-select
+            inputId="d-reviewer"
+            [options]="reviewers()"
+            [value]="reviewerId()"
+            (valueChange)="reviewerId.set($event)"
+          />
+          <p class="mt-1.5 text-xs text-dim">{{ t.reviewerNote }}</p>
+        } @else {
+          <p class="text-sm text-dim">{{ r.noReviewer }}</p>
+        }
+      </div>
       <div class="grid grid-cols-3 gap-4">
         <div>
           <label class="label" for="d-project">{{ t.project }}</label>

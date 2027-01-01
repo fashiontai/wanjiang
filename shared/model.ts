@@ -123,6 +123,8 @@ export interface CheckRun {
   /** 最后若干行输出 */
   output: string;
   fenced: boolean;
+  /** 像是被沙箱拦下的，不一定是代码的问题 */
+  suspect: boolean;
 }
 
 export interface Evidence {
@@ -136,6 +138,48 @@ export interface Evidence {
   seconds?: number;
   /** 真实工作区里由平台运行得到的结果 */
   run?: CheckRun;
+}
+
+/** 复现文件。只能是仓库里没有的新文件 */
+export interface ReproFile {
+  path: string;
+  content: string;
+}
+/** pending 等平台重跑；其余是重跑后的判定，只有 confirmed 会拦住任务 */
+export type FindingVerdict = 'pending' | 'confirmed' | 'unproven' | 'flaky' | 'blocked';
+/** open 等开发者改；disputed 开发者不认同，等使用者裁决 */
+export type FindingStatus = 'open' | 'fixed' | 'disputed' | 'dismissed';
+
+/** 一条评审意见 */
+export interface Finding {
+  id: string;
+  title: string;
+  /** 违反了哪条验收标准，或破坏了哪个原有行为 */
+  violates: string;
+  command: string;
+  files: ReproFile[];
+  expected: string;
+  /** 问题存在时，命令输出里一定会出现的一段原文 */
+  proof: string;
+  verdict: FindingVerdict;
+  /** 平台重跑得到的说明和输出 */
+  note: string;
+  output: string;
+  status: FindingStatus;
+  /** 异议或忽略的理由 */
+  reason: string;
+}
+
+/** 一次评审。没交回合格的结果时 missing 写明原因，不能当作通过 */
+export interface Review {
+  id: string;
+  commit: string;
+  reviewerId: string;
+  engine: EngineId;
+  sameEngine: boolean;
+  checked: string[];
+  missing: string | null;
+  tokens: number;
 }
 
 export interface Task {
@@ -169,6 +213,12 @@ export interface Task {
   verify: string;
   /** 开工前在原始代码上试跑的结果 */
   baseline: CheckRun | null;
+  /** 谁来评审，null 表示不评审 */
+  reviewerId: string | null;
+  reviews: Review[];
+  findings: Finding[];
+  /** 平台自动退回过几轮。使用者重新开口后从 0 算起 */
+  rounds: number;
 }
 
 export interface PlanItem {
@@ -265,7 +315,7 @@ export type EventBody =
   | { type: 'step.done'; index: number }
   | { type: 'activity'; text: string }
   | { type: 'log'; level: LogLevel; text: string }
-  | { type: 'chat'; from: 'you' | 'agent'; text: string; queued?: boolean }
+  | { type: 'chat'; from: 'you' | 'agent' | 'platform'; text: string; queued?: boolean }
   | { type: 'changes'; commit: string; files: FileChange[] }
   | { type: 'evidence'; evidence: Evidence }
   | { type: 'approval.requested'; approval: Approval }
@@ -285,6 +335,11 @@ export type EventBody =
   /** 换了验证命令，之前的结果都作废 */
   | { type: 'task.verify'; command: string }
   | { type: 'baseline'; run: CheckRun }
+  | { type: 'task.reviewer'; reviewerId: string | null }
+  /** 一次评审结束，连同它提出的意见 */
+  | { type: 'review'; review: Review; findings: Finding[] }
+  | { type: 'finding'; id: string; patch: Partial<Finding> }
+  | { type: 'round'; count: number }
   | { type: 'engine.changed'; id: EngineId; patch: EnginePatch }
   | { type: 'limit.changed'; limit: number }
   | { type: 'project.saved'; project: Project }

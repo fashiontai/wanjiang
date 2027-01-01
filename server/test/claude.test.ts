@@ -53,7 +53,9 @@ function play(messages: object[], before = (_: Translator) => {}) {
         [kind, ...a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x)))].join(' '),
       );
   const names = ['session', 'started', 'acked', 'log', 'say', 'steps', 'usage'];
-  const hooks = Object.fromEntries(names.map((n) => [n, push(n)])) as unknown as RunHooks;
+  const hooks = Object.fromEntries(
+    names.map((n) => [n, n === 'say' ? (t: string) => push(n)(t) : push(n)]),
+  ) as unknown as RunHooks;
   const t = new Translator('/wt', hooks);
   before(t);
   messages.forEach((m) => t.receive({ parent_tool_use_id: null, ...m } as unknown as SDKMessage));
