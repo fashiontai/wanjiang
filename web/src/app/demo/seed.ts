@@ -19,11 +19,11 @@ import { demoChanges } from './patches';
 import { buildScript, demoEvidence, toSteps, verifyScript } from './scripts';
 
 const projects: Project[] = [
-  { id: 'web', name: 'shiguang-web', branch: 'main', note: '拾光笔记网页端' },
-  { id: 'mobile', name: 'shiguang-mobile', branch: 'main', note: '拾光笔记移动端' },
-  { id: 'api', name: 'shiguang-api', branch: 'main', note: '同步与账号服务' },
-  { id: 'e2e', name: 'shiguang-e2e', branch: 'main', note: '端到端走查脚本' },
-  { id: 'docs', name: 'shiguang-docs', branch: 'main', note: '帮助文档站点' },
+  { id: 'web', name: 'shiguang-web', branch: 'main', note: '拾光笔记网页端', path: '' },
+  { id: 'mobile', name: 'shiguang-mobile', branch: 'main', note: '拾光笔记移动端', path: '' },
+  { id: 'api', name: 'shiguang-api', branch: 'main', note: '同步与账号服务', path: '' },
+  { id: 'e2e', name: 'shiguang-e2e', branch: 'main', note: '端到端走查脚本', path: '' },
+  { id: 'docs', name: 'shiguang-docs', branch: 'main', note: '帮助文档站点', path: '' },
 ];
 
 const engines: Engine[] = [
@@ -34,6 +34,7 @@ const engines: Engine[] = [
     version: '示例 0.0.1',
     command: 'codex app-server',
     status: 'ready',
+    detail: '',
   },
   {
     id: 'claude',
@@ -42,6 +43,7 @@ const engines: Engine[] = [
     version: '示例 0.0.1',
     command: 'claude',
     status: 'ready',
+    detail: '',
   },
   {
     id: 'agy',
@@ -50,6 +52,7 @@ const engines: Engine[] = [
     version: '示例 0.0.1',
     command: 'agy acp',
     status: 'signed-out',
+    detail: '',
   },
 ];
 
@@ -538,6 +541,7 @@ export function createSeed(now: number): WorkState {
     const t: Task = {
       id: r.id,
       title: r.title,
+      description: '',
       groupId: r.g,
       projectId: groups.find((g) => g.id === r.g)!.projectId,
       stage: r.stage,
@@ -563,6 +567,8 @@ export function createSeed(now: number): WorkState {
       requires,
       error: r.error ?? null,
       deliveredAt: r.stage === 'done' ? Math.max(dayStart, past(r.ago ?? 0)) : null,
+      sessionId: null,
+      tokens: 0,
     };
     const script =
       r.stage === 'verifying' || r.stage === 'review' || r.stage === 'done'
@@ -675,6 +681,7 @@ export function createSeed(now: number): WorkState {
       base: hash(`N-${900 + i}`),
       port: 4310 + i,
       merged: t.stage === 'done',
+      path: '',
     }));
 
   const events: WorkEvent[] = [];

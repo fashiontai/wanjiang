@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { clock, duration } from '../../core/format';
-import { STAGES } from '../../core/model';
+import { STAGES, Stage } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
 import { Chat } from '../../ui/chat/chat';
@@ -34,11 +34,13 @@ export class TaskPage {
   protected readonly duration = duration;
   protected readonly clock = clock;
   protected readonly stages = STAGES;
-  protected readonly tabs = TABS;
+  protected readonly live = this.wb.mode === 'live';
+  /** 证据采集在第四阶段开放，真实工作区先不显示这个标签 */
+  protected readonly tabs = TABS.filter((x) => !this.live || x !== 'evidence');
 
   protected readonly task = computed(() => this.wb.task(this.id()));
   protected readonly current = computed(
-    (): Tab => TABS.find((x) => x === this.tab()) ?? 'overview',
+    (): Tab => this.tabs.find((x) => x === this.tab()) ?? 'overview',
   );
   protected readonly agent = computed(() => this.wb.agent(this.task()?.assigneeId ?? ''));
   protected readonly engineName = computed(() =>
@@ -63,6 +65,10 @@ export class TaskPage {
       !['finished', 'cancelled', 'cancelling', 'pausing', 'resuming'].includes(this.task()!.state),
   );
 
+  /** 真实工作区还没有自动验证，走到后面的阶段也不能显示成验证过 */
+  protected skipped(s: Stage) {
+    return this.live && s === 'verifying' && this.at() > STAGES.indexOf('verifying');
+  }
   protected count(x: Tab) {
     const k = this.task()!;
     return x === 'changes'
@@ -80,7 +86,8 @@ export class TaskPage {
     });
   }
   protected step(d: number) {
-    const next = TABS[(TABS.indexOf(this.current()) + d + TABS.length) % TABS.length];
+    const next =
+      this.tabs[(this.tabs.indexOf(this.current()) + d + this.tabs.length) % this.tabs.length];
     this.open(next);
     document.getElementById(`tab-${next}`)?.focus();
   }

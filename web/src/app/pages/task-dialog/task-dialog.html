@@ -1,0 +1,78 @@
+<q-sheet [heading]="t.title">
+  @if (!projects().length) {
+    <p class="text-sm leading-relaxed text-dim">{{ t.noProject }}</p>
+  } @else {
+    <form id="direct-task" class="grid gap-4" (submit)="submit($event)">
+      <div>
+        <label class="label" for="d-title">{{ t.goal }}</label>
+        <input
+          #ti
+          id="d-title"
+          class="field text-base"
+          cdkFocusInitial
+          [value]="title()"
+          (input)="title.set(ti.value)"
+          [placeholder]="t.goalPlaceholder"
+        />
+      </div>
+      <div>
+        <label class="label" for="d-more">{{ t.more }}</label>
+        <textarea
+          #de
+          id="d-more"
+          class="field min-h-24 leading-relaxed"
+          [value]="description()"
+          (input)="description.set(de.value)"
+          [placeholder]="t.morePlaceholder"
+        ></textarea>
+      </div>
+      <div>
+        <h3 class="label">{{ t.acceptance }}</h3>
+        <q-list-editor [label]="t.acceptance" [(items)]="acceptance" />
+      </div>
+      <div class="grid grid-cols-3 gap-4">
+        <div>
+          <label class="label" for="d-project">{{ t.project }}</label>
+          <q-select
+            inputId="d-project"
+            [options]="projects()"
+            [value]="projectId()"
+            (valueChange)="projectId.set($event)"
+          />
+        </div>
+        <div>
+          <label class="label" for="d-agent">{{ t.agent }}</label>
+          <q-select
+            inputId="d-agent"
+            [options]="crew()"
+            [value]="agentId()"
+            (valueChange)="agentId.set($event)"
+          />
+        </div>
+        <div>
+          <label class="label" for="d-scope">{{ t.scope }}</label>
+          <input
+            #sc
+            id="d-scope"
+            class="field font-mono"
+            [value]="scope()"
+            (input)="scope.set(sc.value)"
+            [placeholder]="t.scopePlaceholder"
+          />
+        </div>
+      </div>
+    </form>
+  }
+  <div foot class="flex w-full items-center gap-3">
+    <span class="mr-auto text-sm text-dim">{{ projects().length ? t.note : '' }}</span>
+    @if (projects().length) {
+      <button type="submit" form="direct-task" class="btn btn-primary" [disabled]="!ready()">
+        {{ t.start }}
+      </button>
+    } @else {
+      <a routerLink="/worktrees" (click)="ref.close()" class="btn btn-primary">
+        {{ t.toProjects }}
+      </a>
+    }
+  </div>
+</q-sheet>

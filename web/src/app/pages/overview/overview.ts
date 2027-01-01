@@ -15,6 +15,7 @@ import { Ui } from '../../ui/ui';
   templateUrl: './overview.html',
 })
 export class Overview {
+  protected readonly z = zh;
   protected readonly t = zh.overview;
   protected readonly wb = inject(Workbench);
   protected readonly ui = inject(Ui);

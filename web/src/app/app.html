@@ -5,11 +5,16 @@
     [attr.aria-label]="t.common.toOverview"
   >
     <img src="favicon.svg" alt="" class="size-10 rounded-xl" />
-    <span class="leading-tight">
-      <b class="block text-[1.55rem] leading-7 font-bold tracking-tight">{{ t.brand.name }}</b>
-      <span class="text-xs text-dim">{{ t.brand.workspace }}</span>
-    </span>
+    <b class="text-[1.55rem] leading-7 font-bold tracking-tight">{{ t.brand.name }}</b>
   </a>
+  <q-select
+    class="w-36"
+    look="inline"
+    [label]="t.brand.switch"
+    [options]="workspaces"
+    [value]="wb.mode"
+    (valueChange)="switchTo($event)"
+  />
   <div class="ml-auto flex items-center gap-3">
     <button
       type="button"
@@ -24,12 +29,25 @@
       <q-icon name="plus" size="1rem" />
       {{ t.newTask.title }}
     </button>
-    <span
-      class="inline-flex items-center rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-sm font-medium text-info"
-      [title]="t.brand.demoNote"
-    >
-      {{ t.brand.demo }}
-    </span>
+    @if (wb.mode === 'demo') {
+      <span
+        class="inline-flex items-center rounded-lg border border-info/40 bg-info/10 px-3 py-2 text-sm font-medium text-info"
+        [title]="t.brand.demoNote"
+      >
+        {{ t.brand.demo }}
+      </span>
+    } @else {
+      <span
+        class="dot rounded-lg border px-3 py-2 text-sm font-medium {{
+          wb.link() === 'ready'
+            ? 'border-ok-line bg-ok-bg text-ok'
+            : 'border-bad/40 bg-bad-bg text-bad'
+        }}"
+        [title]="t.brand.liveNote"
+      >
+        {{ wb.link() === 'ready' ? t.brand.live : t.live.offline }}
+      </span>
+    }
   </div>
 </header>
 
@@ -58,24 +76,53 @@
   }
 </nav>
 
-<main class="mr-3 min-h-0 min-w-0 overflow-hidden rounded-2xl border border-line bg-panel">
-  <router-outlet />
+<main
+  class="mr-3 min-h-0 min-w-0 overflow-hidden rounded-2xl border border-line bg-panel flex flex-col"
+>
+  @if (wb.loaded()) {
+    @if (wb.link() === 'offline') {
+      <p class="bg-bad-bg px-5 py-2 text-sm text-bad" role="alert">{{ t.live.lost }}</p>
+    }
+    <div class="min-h-0 flex-1"><router-outlet /></div>
+  } @else {
+    <div class="grid flex-1 place-content-center justify-items-center gap-3 p-8 text-center">
+      @switch (wb.link()) {
+        @case ('denied') {
+          <h1 class="text-xl font-semibold">{{ t.live.denied }}</h1>
+          <p class="max-w-lg text-sm leading-relaxed text-dim">{{ t.live.deniedText }}</p>
+        }
+        @case ('offline') {
+          <h1 class="text-xl font-semibold">{{ t.live.offline }}</h1>
+          <p class="max-w-lg text-sm leading-relaxed text-dim">{{ t.live.offlineText }}</p>
+          <code class="rounded-lg bg-black/40 px-4 py-2 font-mono text-sm select-all">
+            {{ t.live.command }}
+          </code>
+        }
+        @default {
+          <p class="text-sm text-dim" role="status">{{ t.live.connecting }}</p>
+        }
+      }
+      <button type="button" class="btn mt-3" (click)="switchTo('demo')">{{ t.live.toDemo }}</button>
+    </div>
+  }
 </main>
 
 <footer class="col-start-2 mr-5 flex items-center gap-5 pl-1 text-xs text-faint">
-  <span class="truncate">{{ t.brand.demoNote }}</span>
-  <span class="dot ml-auto flex-none text-ink">
-    {{ wb.running().length }} {{ t.brand.working }}
-  </span>
-  @if (wb.pending().length; as n) {
-    <a routerLink="/approvals" class="dot flex-none text-you hover:underline">
-      {{ n }} {{ t.brand.needYou }}
-    </a>
-  } @else {
-    <span class="flex flex-none items-center gap-1 text-ok">
-      <q-icon name="check" size="0.9rem" />
-      {{ t.brand.clear }}
+  <span class="truncate">{{ wb.mode === 'demo' ? t.brand.demoNote : t.brand.liveNote }}</span>
+  @if (wb.loaded()) {
+    <span class="dot ml-auto flex-none text-ink">
+      {{ wb.running().length }} {{ t.brand.working }}
     </span>
+    @if (wb.pending().length; as n) {
+      <a routerLink="/approvals" class="dot flex-none text-you hover:underline">
+        {{ n }} {{ t.brand.needYou }}
+      </a>
+    } @else {
+      <span class="flex flex-none items-center gap-1 text-ok">
+        <q-icon name="check" size="0.9rem" />
+        {{ t.brand.clear }}
+      </span>
+    }
   }
 </footer>
 

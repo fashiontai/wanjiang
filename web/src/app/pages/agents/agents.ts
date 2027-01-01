@@ -122,12 +122,13 @@ export class AgentsPage {
     const list = this.form()![key];
     this.set({ [key]: list.includes(name) ? list.filter((x) => x !== name) : [...list, name] });
   }
-  protected save() {
+  protected async save() {
     this.tried.set(true);
     const f = this.form()!;
     if (!f.name.trim()) return;
-    this.wb.saveAgent(f);
+    const id = await this.wb.saveAgent(f);
+    if (!id) return;
     this.ui.toast(this.t.saved(f.name));
-    if (this.isNew()) this.router.navigate(['/agents', this.wb.state().agents.at(-1)!.id]);
+    if (this.isNew()) this.router.navigate(['/agents', id]);
   }
 }

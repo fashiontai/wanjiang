@@ -1,0 +1,68 @@
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { zh } from '../../core/zh';
+import { LiveWorkbench } from '../../live/live-workbench';
+import { ListEditor } from '../../ui/list-editor/list-editor';
+import { Select } from '../../ui/select/select';
+import { Sheet } from '../../ui/sheet/sheet';
+
+/** 真实工作区的下达任务：直接交给某个 Agent */
+@Component({
+  selector: 'q-task-dialog',
+  imports: [ListEditor, RouterLink, Select, Sheet],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './task-dialog.html',
+})
+export class TaskDialog {
+  protected readonly t = zh.direct;
+  protected readonly wb = inject(LiveWorkbench);
+  protected readonly ref = inject(DialogRef);
+  private readonly router = inject(Router);
+  private readonly data = inject<{ goal?: string; groupId?: string }>(DIALOG_DATA);
+
+  protected readonly title = signal(this.data.goal ?? '');
+  protected readonly description = signal('');
+  protected readonly acceptance = signal<string[]>([]);
+  protected readonly scope = signal('');
+  protected readonly busy = signal(false);
+
+  protected readonly projects = computed(() =>
+    this.wb.state().projects.map((p) => ({ value: p.id, label: p.name })),
+  );
+  protected readonly crew = computed(() =>
+    this.wb
+      .state()
+      .agents.filter((a) => a.role !== 'lead' && a.groupId)
+      .filter((a) => !this.data.groupId || a.groupId === this.data.groupId)
+      .map((a) => {
+        const e = this.wb.engine(a.engine);
+        return { value: a.id, label: `${a.name} · ${e.name}（${zh.engineStatus[e.status]}）` };
+      }),
+  );
+  protected readonly projectId = signal(
+    this.wb.group(this.data.groupId ?? null)?.projectId || (this.projects()[0]?.value ?? ''),
+  );
+  protected readonly agentId = signal(this.crew()[0]?.value ?? '');
+  protected readonly ready = computed(
+    () => !!this.title().trim() && !!this.projectId() && !!this.agentId() && !this.busy(),
+  );
+
+  protected async submit(e: Event) {
+    e.preventDefault();
+    if (!this.ready()) return;
+    this.busy.set(true);
+    const id = await this.wb.createTask({
+      title: this.title(),
+      description: this.description(),
+      acceptance: this.acceptance(),
+      scope: this.scope(),
+      agentId: this.agentId(),
+      projectId: this.projectId(),
+    });
+    this.busy.set(false);
+    if (!id) return;
+    this.ref.close();
+    await this.router.navigate(['/tasks', id], { queryParams: { tab: 'log' } });
+  }
+}

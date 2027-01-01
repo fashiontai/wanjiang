@@ -1,10 +1,11 @@
-import { Signal, computed } from '@angular/core';
+import { Signal, computed, signal } from '@angular/core';
 import {
   Agent,
   Approval,
   DraftSection,
   Engine,
   EngineId,
+  EnginePatch,
   EvidenceKind,
   Group,
   GroupDraft,
@@ -15,14 +16,19 @@ import {
   WorkState,
 } from './model';
 
+export type Link = 'ready' | 'connecting' | 'offline' | 'denied';
+
 /**
  * 界面唯一依赖的数据入口。
- * 第一阶段由 DemoWorkbench 实现；第二阶段由连接本机服务的实现替换，页面不改。
+ * DemoWorkbench 提供演示数据，LiveWorkbench 连接本机服务。
  */
 export abstract class Workbench {
   abstract readonly mode: 'demo' | 'live';
   abstract readonly state: Signal<WorkState>;
   abstract readonly now: Signal<number>;
+  /** 和数据来源的连接情况。演示数据在内存里，始终可用 */
+  abstract readonly link: Signal<Link>;
+  readonly loaded: Signal<boolean> = signal(true);
 
   abstract approve(ids: string[]): void;
   abstract reject(id: string, reason: string): void;
@@ -37,13 +43,14 @@ export abstract class Workbench {
     prompt: string,
     onSection: (section: DraftSection, draft: GroupDraft) => void,
   ): Promise<void>;
-  abstract saveGroup(draft: GroupDraft): string;
+  /** 返回小组编号，没保存成功时返回 null */
+  abstract saveGroup(draft: GroupDraft): Promise<string | null>;
   abstract draftPlan(goal: string, groupId: string, projectId: string): Promise<Plan>;
   abstract submitPlan(plan: Plan, approvalId?: string): void;
   abstract holdPlan(plan: Plan): void;
-  abstract saveAgent(agent: Agent): void;
-  abstract removeWorktree(id: string): void;
-  abstract setEngine(id: EngineId, patch: Partial<Pick<Engine, 'status' | 'command'>>): void;
+  abstract saveAgent(agent: Agent): Promise<string | null>;
+  abstract removeWorktree(id: string): Promise<boolean>;
+  abstract setEngine(id: EngineId, patch: EnginePatch): void;
   abstract setLimit(limit: number): void;
   abstract reset(): void;
 

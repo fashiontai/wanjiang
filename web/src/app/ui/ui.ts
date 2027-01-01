@@ -1,6 +1,7 @@
 import { Dialog } from '@angular/cdk/dialog';
 import { ApplicationRef, Injectable, Type, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { currentWorkspace } from '../core/workspace';
 
 export interface ConfirmData {
   title: string;
@@ -49,8 +50,12 @@ export class Ui {
   }
 
   async newTask(goal = '', groupId?: string) {
+    if (currentWorkspace() === 'live') {
+      const { TaskDialog } = await import('../pages/task-dialog/task-dialog');
+      return this.open(TaskDialog, { goal, groupId }, '46rem');
+    }
     const { PlanDialog } = await import('../pages/plan-dialog/plan-dialog');
-    this.open(PlanDialog, { goal, groupId }, '52rem');
+    return this.open(PlanDialog, { goal, groupId }, '52rem');
   }
   async reviewPlan(approvalId: string) {
     const { PlanDialog } = await import('../pages/plan-dialog/plan-dialog');

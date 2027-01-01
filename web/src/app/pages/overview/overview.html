@@ -71,7 +71,7 @@
     </a>
     <figure class="min-w-0" [attr.aria-label]="t.chart">
       <figcaption class="mb-1 text-right text-xs text-faint">
-        {{ t.chart }} · {{ t.trend }}
+        {{ t.chart }} · {{ wb.mode === 'demo' ? t.trend : z.live.trend }}
       </figcaption>
       <div class="flex h-[8.2rem] items-end justify-end gap-3">
         @for (b of bars(); track b.label) {
@@ -94,7 +94,8 @@
 
   <section class="grid flex-1">
     <div
-      class="relative grid gap-x-6"
+      class="relative mx-auto grid w-full gap-x-6"
+      [style.max-width.rem]="cols().length < 4 ? cols().length * 24 : null"
       [style.grid-template-columns]="'repeat(' + cols().length + ', minmax(0, 1fr))'"
       style="grid-template-rows: 2.1rem auto 1.5rem minmax(15rem, 1fr) 1.5rem auto"
     >

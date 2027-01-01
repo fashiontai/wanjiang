@@ -18,6 +18,8 @@ const TONE: Partial<Record<RunState, string>> = {
 })
 export class StateBadge {
   readonly state = input.required<RunState>();
-  protected readonly label = computed(() => zh.state[this.state()]);
+  /** 需要换个说法时用它代替默认文字 */
+  readonly label = input('');
+  protected readonly text = computed(() => this.label() || zh.state[this.state()]);
   protected readonly tone = computed(() => TONE[this.state()] ?? 'text-dim bg-white/7');
 }

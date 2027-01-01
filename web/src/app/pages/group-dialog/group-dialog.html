@@ -11,7 +11,7 @@
   </button>
 </header>
 
-@if (!editing) {
+@if (!editing && wb.mode === 'demo') {
   <form
     class="mt-4 flex items-center gap-2 rounded-xl border border-line bg-[#121212] py-2 pr-2 pl-4 focus-within:border-edge"
     (submit)="generate($event)"
@@ -174,7 +174,15 @@
       [class.text-bad]="tried() && !valid()"
       [class.text-dim]="!tried() || valid()"
     >
-      {{ tried() && !valid() ? t.need : editing ? '' : t.demoNote }}
+      {{
+        tried() && !valid()
+          ? t.need
+          : editing
+            ? ''
+            : wb.mode === 'demo'
+              ? t.demoNote
+              : z.live.groupReady
+      }}
     </p>
     <button
       type="button"

@@ -22,15 +22,14 @@
     <div class="flex gap-4">
       <span class="flex-none text-faint tabular-nums select-none">{{ l.at }}</span>
       <span
-        class="min-w-0 break-words"
+        class="min-w-0 break-words whitespace-pre-wrap"
         [class.text-ok]="l.tone === 'ok'"
         [class.text-you]="l.tone === 'warn'"
         [class.text-bad]="l.tone === 'error'"
         [class.text-info]="l.tone === 'mark'"
         [class.text-dim]="l.tone === 'info'"
-      >
-        {{ l.tone === 'cmd' ? '$ ' : l.tone === 'ok' ? '✓ ' : '' }}{{ l.text }}
-      </span>
+        [textContent]="(l.tone === 'cmd' ? '$ ' : l.tone === 'ok' ? '✓ ' : '') + l.text"
+      ></span>
     </div>
   } @empty {
     <p class="py-10 text-center font-sans text-sm text-dim">{{ t.noLog }}</p>

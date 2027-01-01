@@ -1,7 +1,7 @@
 <div class="page">
   <header class="page-head">
     <h1 class="text-xl font-semibold">{{ t.title }}</h1>
-    <p class="text-sm text-dim">{{ t.note }}</p>
+    <p class="text-sm text-dim">{{ wb.mode === 'live' ? z.live.libraryNote : t.note }}</p>
     <input
       #q
       type="search"

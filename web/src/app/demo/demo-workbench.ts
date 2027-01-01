@@ -4,10 +4,10 @@ import {
   Approval,
   DRAFT_SECTIONS,
   DraftSection,
-  Engine,
   EngineId,
+  EnginePatch,
+  EngineStatus,
   EventBody,
-  Group,
   GroupDraft,
   Plan,
   RetryMode,
@@ -15,6 +15,7 @@ import {
   WorkEvent,
 } from '../core/model';
 import { COLORS, makeAgent } from '../core/agents';
+import { groupFromDraft } from '../../../../shared/groups';
 import { applyEvent } from '../core/reducer';
 import { Workbench } from '../core/workbench';
 import { demoChanges } from './patches';
@@ -22,11 +23,11 @@ import { buildScript, demoEvidence, toSteps, verifyScript } from './scripts';
 import { createSeed } from './seed';
 
 const uid = () => crypto.randomUUID().slice(0, 7);
-const ENGINE_ERROR = {
+const ENGINE_ERROR: Partial<Record<EngineStatus, string>> = {
   missing: '没有安装，任务没有启动。请先安装，再重试。',
   'signed-out': '未登录，任务没有启动。请先在终端登录，再重试。',
   'untested-version': '的版本还没有验证过，任务没有启动。请在设置里确认后再重试。',
-} as const;
+};
 
 /** 演示引擎：按预设脚本产生事件，不调用任何真实引擎，不读写本机文件。 */
 @Injectable()
@@ -34,6 +35,7 @@ export class DemoWorkbench extends Workbench {
   readonly mode = 'demo' as const;
   readonly state = signal(createSeed(Date.now()));
   readonly now = signal(Date.now());
+  readonly link = signal('ready' as const);
 
   /** 当前步骤已经走了多久、写了几条日志 */
   private cursor = new Map<string, { ms: number; logged: number }>();
@@ -85,7 +87,7 @@ export class DemoWorkbench extends Workbench {
     const engine = agent && this.engine(agent.engine);
     if (!engine || engine.status !== 'ready') {
       const why = engine
-        ? `${engine.name} ${ENGINE_ERROR[engine.status as keyof typeof ENGINE_ERROR]}`
+        ? `${engine.name} ${ENGINE_ERROR[engine.status]}`
         : '负责的 Agent 已不存在。';
       this.emit({ type: 'run.state', state: 'failed', error: why }, t);
       return;
@@ -102,6 +104,7 @@ export class DemoWorkbench extends Workbench {
             base: uid(),
             port: Math.max(4309, ...this.state().worktrees.map((w) => w.port)) + 1,
             merged: false,
+            path: '',
           },
         },
         t,
@@ -424,42 +427,10 @@ export class DemoWorkbench extends Workbench {
     }
   }
 
-  saveGroup(d: GroupDraft): string {
-    const old = this.group(d.id);
-    const id = old?.id ?? `g-${uid()}`;
-    const lead =
-      this.agent(d.leadId ?? '') ??
-      makeAgent({
-        id: `lead-${uid()}`,
-        name: `${d.name}主管`,
-        role: 'lead',
-        color: COLORS[this.state().groups.length % COLORS.length],
-      });
-    const members = d.members.map((m) => {
-      const existing = m.id ? this.agent(m.id) : undefined;
-      return existing
-        ? { ...existing, name: m.name, engine: m.engine }
-        : makeAgent({ ...m, id: `ag-${uid()}` });
-    });
-    const group: Group = {
-      id,
-      name: d.name,
-      goal: d.goal,
-      leadId: lead.id,
-      projectId: d.projectId,
-      memory: old?.memory ?? d.limits.map((text) => ({ text, fresh: false })),
-      checks: d.checks,
-      limits: d.limits,
-      knowledge: d.knowledge,
-      crossReview: d.crossReview,
-      fresh: !old,
-    };
-    this.emit({
-      type: 'group.saved',
-      group,
-      agents: [lead, ...members].map((a) => ({ ...a, groupId: id })),
-    });
-    return id;
+  async saveGroup(draft: GroupDraft) {
+    const { group, agents } = groupFromDraft(this.state(), draft, uid);
+    this.emit({ type: 'group.saved', group, agents });
+    return group.id;
   }
 
   async draftPlan(goal: string, groupId: string, projectId: string): Promise<Plan> {
@@ -515,6 +486,7 @@ export class DemoWorkbench extends Workbench {
       const task: Task = {
         id: ids.get(i.id)!,
         title: i.title,
+        description: '',
         groupId: plan.groupId,
         projectId: plan.projectId,
         stage: 'planned',
@@ -535,6 +507,8 @@ export class DemoWorkbench extends Workbench {
         requires: needs ? ['test', 'shot', 'video', 'review'] : ['test', 'review'],
         error: null,
         deliveredAt: null,
+        sessionId: null,
+        tokens: 0,
       };
       task.steps = toSteps(buildScript(task));
       this.emit({ type: 'task.created', task }, task);
@@ -547,13 +521,16 @@ export class DemoWorkbench extends Workbench {
 
   // ---- 配置 ----
 
-  saveAgent(agent: Agent) {
-    this.emit({ type: 'agent.saved', agent: { ...agent, id: agent.id || `ag-${uid()}` } });
+  async saveAgent(agent: Agent) {
+    const id = agent.id || `ag-${uid()}`;
+    this.emit({ type: 'agent.saved', agent: { ...agent, id } });
+    return id;
   }
-  removeWorktree(id: string) {
+  async removeWorktree(id: string) {
     this.emit({ type: 'worktree.removed', id });
+    return true;
   }
-  setEngine(id: EngineId, patch: Partial<Pick<Engine, 'status' | 'command'>>) {
+  setEngine(id: EngineId, patch: EnginePatch) {
     this.emit({ type: 'engine.changed', id, patch });
   }
   setLimit(limit: number) {

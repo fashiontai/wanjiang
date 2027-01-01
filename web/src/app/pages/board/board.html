@@ -25,7 +25,7 @@
             <q-icon name="check" size="1rem" />
             {{ t.approved }}
           </span>
-        } @else {
+        } @else if (wb.mode === 'demo') {
           <button
             type="button"
             class="btn"
@@ -89,7 +89,9 @@
                   <span class="block truncate text-dim">
                     {{
                       wb.currentTask(a.id)?.activity ||
-                        (a.role === 'lead' && running().length ? t.leading : t.standby)
+                        (a.role === 'lead' && wb.mode === 'demo' && running().length
+                          ? t.leading
+                          : t.standby)
                     }}
                   </span>
                 </span>
@@ -129,7 +131,7 @@
                     @if (c.stage === 'review') {
                       <a
                         [routerLink]="['/tasks', k.id]"
-                        [queryParams]="{ tab: 'evidence' }"
+                        [queryParams]="{ tab: wb.mode === 'demo' ? 'evidence' : 'changes' }"
                         class="block rounded-xl border border-you-line bg-[#3a281a] px-3 py-2.5 text-you shadow-[0_-4px_12px_#0005] transition-colors hover:bg-[#4a3320]"
                       >
                         <b class="block truncate text-sm font-semibold">{{ k.title }}</b>
@@ -166,11 +168,13 @@
                               {{ t.delivered }}
                             </span>
                           } @else if (k.state === 'queued') {
-                            <span class="truncate">{{ blockedBy(k) }}</span>
+                            <span class="truncate">{{ k.activity || blockedBy(k) }}</span>
                           } @else if (k.state === 'running') {
                             <span class="truncate">{{ k.activity }}</span>
                             <span class="ml-auto flex-none tabular-nums">
-                              {{ t.step(stepNo(k), k.steps.length) }}
+                              {{
+                                k.steps.length ? t.step(stepNo(k), k.steps.length) : z.state.running
+                              }}
                             </span>
                           } @else {
                             <q-state [state]="k.state" />

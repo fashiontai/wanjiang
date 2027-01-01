@@ -1,8 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  Injector,
+  signal,
+} from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { Worktree } from '../../core/model';
 import { Workbench } from '../../core/workbench';
 import { zh } from '../../core/zh';
+import { LiveWorkbench } from '../../live/live-workbench';
 import { Icon } from '../../ui/icon/icon';
 import { StateBadge } from '../../ui/state-badge/state-badge';
 import { Ui } from '../../ui/ui';
@@ -16,16 +25,20 @@ import { Ui } from '../../ui/ui';
 })
 export class WorktreesPage {
   readonly project = input<string>();
+  protected readonly z = zh;
   protected readonly t = zh.worktrees;
+  private readonly injector = inject(Injector);
+  protected readonly adding = signal(false);
   protected readonly wb = inject(Workbench);
   private readonly ui = inject(Ui);
+  private readonly router = inject(Router);
   protected readonly current = computed(
-    () => this.wb.project(this.project() ?? '') ?? this.wb.state().projects[0],
+    () => this.wb.project(this.project() ?? '') ?? this.wb.state().projects.at(0),
   );
   protected readonly rows = computed(() =>
     this.wb
       .state()
-      .worktrees.filter((w) => w.projectId === this.current().id)
+      .worktrees.filter((w) => w.projectId === this.current()?.id)
       .map((w) => {
         const task = this.wb.task(w.taskId);
         return {
@@ -44,6 +57,18 @@ export class WorktreesPage {
         };
       }),
   );
+  protected readonly live = this.wb.mode === 'live';
+  protected async add(e: Event, box: HTMLInputElement) {
+    e.preventDefault();
+    if (!box.value.trim()) return;
+    this.adding.set(true);
+    const done = await this.injector.get(LiveWorkbench).addProject(box.value.trim());
+    this.adding.set(false);
+    if (!done) return;
+    box.value = '';
+    this.ui.toast(done.dirty ? zh.live.projectDirty(done.dirty) : zh.live.projectAdded);
+    await this.router.navigate(['/worktrees'], { queryParams: { project: done.id } });
+  }
   protected countOf(id: string) {
     return this.wb.state().worktrees.filter((w) => w.projectId === id).length;
   }
@@ -52,14 +77,14 @@ export class WorktreesPage {
       dirty &&
       !(await this.ui.confirm({
         title: this.t.confirmTitle,
-        text: this.t.confirmText(w.branch),
+        text: this.live ? zh.live.removeText(w.branch) : this.t.confirmText(w.branch),
         yes: this.t.confirmYes,
         no: zh.common.cancel,
         danger: true,
       }))
     )
       return;
-    this.wb.removeWorktree(w.id);
+    if (!(await this.wb.removeWorktree(w.id))) return;
     this.ui.toast(this.t.removed);
   }
 }

@@ -47,7 +47,7 @@
     </div>
     @if (task(); as t) {
       <p class="mt-2 text-xs text-dim">
-        {{ t.state === 'running' ? z.task.chatHint : z.task.chatQueued }}
+        {{ hint(t) }}
       </p>
     }
   </form>

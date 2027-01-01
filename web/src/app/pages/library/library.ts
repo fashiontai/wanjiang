@@ -10,9 +10,13 @@ import { zh } from '../../core/zh';
   templateUrl: './library.html',
 })
 export class LibraryPage {
+  protected readonly z = zh;
   protected readonly t = zh.library;
   protected readonly wb = inject(Workbench);
-  protected readonly kinds = ['skill', 'mcp', 'rules'] as const;
+  /** 项目规则还没有接入本机扫描，真实工作区先不显示，免得看成「没有规则」 */
+  protected readonly kinds = (['skill', 'mcp', 'rules'] as const).filter(
+    (k) => k !== 'rules' || this.wb.mode === 'demo',
+  );
   protected readonly kind = signal<Capability['kind']>('skill');
   protected readonly query = signal('');
   protected readonly list = computed(() =>
@@ -28,6 +32,7 @@ export class LibraryPage {
     return this.wb.state().capabilities.filter((c) => c.kind === k).length;
   }
   protected users(c: Capability) {
+    if (this.wb.mode === 'live') return zh.live.auto;
     if (c.kind === 'rules') return zh.common.all;
     const used = this.wb
       .state()

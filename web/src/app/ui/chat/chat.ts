@@ -65,6 +65,11 @@ export class Chat {
       el.scrollTop = el.scrollHeight;
     });
   }
+  protected hint(t: Task) {
+    if (t.state === 'running') return zh.task.chatHint;
+    const review = this.wb.mode === 'live' && t.stage === 'review' && t.state === 'waiting';
+    return review ? zh.live.chatReview : zh.task.chatQueued;
+  }
   protected send(e: Event, box: HTMLInputElement) {
     e.preventDefault();
     const text = this.text().trim();

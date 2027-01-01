@@ -1,0 +1,13 @@
+{
+  "name": "qunjiang",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.10.0",
+  "engines": { "node": ">=24.15.0" },
+  "scripts": {
+    "setup": "pnpm -C server install && pnpm -C web install",
+    "build": "pnpm -C web build",
+    "start": "pnpm build && node server/src/main.ts",
+    "test": "pnpm -C server test && pnpm -C web test --watch=false"
+  }
+}

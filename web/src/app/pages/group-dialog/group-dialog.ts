@@ -91,10 +91,14 @@ export class GroupDialog {
     };
   }
 
-  protected async generate(e: Event) {
-    e.preventDefault();
+  constructor() {
+    if (!this.editing && this.wb.mode === 'live') void this.generate();
+  }
+
+  protected async generate(e?: Event) {
+    e?.preventDefault();
     const text = this.prompt().trim();
-    if (!text || this.busy()) return;
+    if ((e && !text) || this.busy()) return;
     this.draft.set(null);
     this.shown.set(new Set());
     this.busy.set(true);
@@ -134,10 +138,11 @@ export class GroupDialog {
     });
   }
 
-  protected save() {
+  protected async save() {
     this.tried.set(true);
     if (!this.valid()) return;
-    const id = this.wb.saveGroup(this.draft()!);
+    const id = await this.wb.saveGroup(this.draft()!);
+    if (!id) return;
     this.ui.toast(this.editing ? zh.common.saved : this.t.created(this.draft()!.name));
     this.ref.close();
     if (!this.editing) this.router.navigate(['/groups', id]);

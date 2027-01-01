@@ -102,7 +102,7 @@
           >
             {{ t.config }}
           </button>
-          @if (!isNew()) {
+          @if (!isNew() && wb.mode === 'demo') {
             <button
               type="button"
               role="tab"
@@ -190,6 +190,9 @@
                 [value]="f.model"
                 (input)="set({ model: md.value })"
               />
+              @if (wb.mode === 'live') {
+                <p class="mt-1.5 text-xs text-dim">{{ z.live.modelHint }}</p>
+              }
             </div>
             <div class="col-span-2">
               <label class="label" for="a-ins">{{ t.instructions }}</label>
@@ -201,48 +204,54 @@
                 (input)="set({ instructions: is.value })"
               ></textarea>
             </div>
-            <fieldset>
-              <legend class="label">{{ t.skills }}</legend>
-              <div class="flex flex-wrap gap-2">
-                @for (c of caps('skill'); track c.name) {
-                  <button
-                    type="button"
-                    class="chip px-2.5 py-1.5"
-                    [attr.aria-pressed]="f.skills.includes(c.name)"
-                    [class.opacity-45]="!c.engines.includes(f.engine)"
-                    [class.bg-ok-bg]="f.skills.includes(c.name)"
-                    [class.text-ok]="f.skills.includes(c.name)"
-                    (click)="toggle('skills', c.name)"
-                  >
-                    @if (f.skills.includes(c.name)) {
-                      <q-icon name="check" size="0.85rem" />
-                    }
-                    {{ c.name }}
-                  </button>
-                }
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend class="label">{{ t.mcp }}</legend>
-              <div class="flex flex-wrap gap-2">
-                @for (c of caps('mcp'); track c.name) {
-                  <button
-                    type="button"
-                    class="chip px-2.5 py-1.5"
-                    [attr.aria-pressed]="f.mcp.includes(c.name)"
-                    [class.opacity-45]="!c.engines.includes(f.engine)"
-                    [class.bg-ok-bg]="f.mcp.includes(c.name)"
-                    [class.text-ok]="f.mcp.includes(c.name)"
-                    (click)="toggle('mcp', c.name)"
-                  >
-                    @if (f.mcp.includes(c.name)) {
-                      <q-icon name="check" size="0.85rem" />
-                    }
-                    {{ c.name }}
-                  </button>
-                }
-              </div>
-            </fieldset>
+            @if (wb.mode === 'live') {
+              <p class="col-span-2 rounded-xl border border-line bg-col px-4 py-3 text-sm text-dim">
+                {{ z.live.capabilityNote }}
+              </p>
+            } @else {
+              <fieldset>
+                <legend class="label">{{ t.skills }}</legend>
+                <div class="flex flex-wrap gap-2">
+                  @for (c of caps('skill'); track c.name) {
+                    <button
+                      type="button"
+                      class="chip px-2.5 py-1.5"
+                      [attr.aria-pressed]="f.skills.includes(c.name)"
+                      [class.opacity-45]="!c.engines.includes(f.engine)"
+                      [class.bg-ok-bg]="f.skills.includes(c.name)"
+                      [class.text-ok]="f.skills.includes(c.name)"
+                      (click)="toggle('skills', c.name)"
+                    >
+                      @if (f.skills.includes(c.name)) {
+                        <q-icon name="check" size="0.85rem" />
+                      }
+                      {{ c.name }}
+                    </button>
+                  }
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend class="label">{{ t.mcp }}</legend>
+                <div class="flex flex-wrap gap-2">
+                  @for (c of caps('mcp'); track c.name) {
+                    <button
+                      type="button"
+                      class="chip px-2.5 py-1.5"
+                      [attr.aria-pressed]="f.mcp.includes(c.name)"
+                      [class.opacity-45]="!c.engines.includes(f.engine)"
+                      [class.bg-ok-bg]="f.mcp.includes(c.name)"
+                      [class.text-ok]="f.mcp.includes(c.name)"
+                      (click)="toggle('mcp', c.name)"
+                    >
+                      @if (f.mcp.includes(c.name)) {
+                        <q-icon name="check" size="0.85rem" />
+                      }
+                      {{ c.name }}
+                    </button>
+                  }
+                </div>
+              </fieldset>
+            }
             <fieldset>
               <legend class="label">{{ t.permission }}</legend>
               <q-radios
@@ -252,6 +261,9 @@
                 (valueChange)="set({ permission: $event })"
               />
               <p class="mt-2 text-xs text-dim">{{ t.permissionNote }}</p>
+              @if (wb.mode === 'live' && f.engine === 'agy') {
+                <p class="mt-2 text-xs text-you">{{ z.live.agyPermission }}</p>
+              }
             </fieldset>
             <fieldset>
               <legend class="label">{{ t.look }}</legend>

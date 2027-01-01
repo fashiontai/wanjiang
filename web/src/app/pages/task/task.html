@@ -9,12 +9,15 @@
         <h1 class="truncate text-xl font-semibold">{{ k.title }}</h1>
       </div>
       <span class="flex-none text-sm text-faint">{{ k.id }}</span>
-      <q-state [state]="k.state" />
+      <q-state
+        [state]="k.state"
+        [label]="live && k.stage === 'review' && k.state === 'waiting' ? z.live.toView : ''"
+      />
       @if (k.risk === 'high') {
         <span class="chip bg-you-bg text-you">{{ z.risk.high }}</span>
       }
       <div class="ml-auto flex flex-none items-center gap-2">
-        @if (k.state === 'running') {
+        @if (k.state === 'running' || (live && approval())) {
           <button type="button" class="btn" [title]="t.pauseNote" (click)="wb.pause(k.id)">
             <q-icon name="pause" size="1rem" />
             {{ t.pause }}
@@ -79,10 +82,14 @@
           [class.font-semibold]="i === at()"
           [class.text-you]="s === k.stage && s === 'review'"
         >
-          @if (i < at() || k.stage === 'done') {
-            <q-icon name="check" size="0.95rem" class="text-ok" />
+          @if (skipped(s)) {
+            {{ z.live.unverified }}
+          } @else {
+            @if (i < at() || k.stage === 'done') {
+              <q-icon name="check" size="0.95rem" class="text-ok" />
+            }
+            {{ z.stage[s] }}
           }
-          {{ z.stage[s] }}
         </li>
       }
     </ol>
@@ -106,6 +113,14 @@
           <code class="mt-2 block rounded-lg bg-black/40 px-3 py-2 font-mono">{{ a.command }}</code>
         </div>
       }
+    }
+
+    @if (live && k.stage === 'review' && k.state === 'waiting' && tree(); as w) {
+      <p
+        class="mx-5 mt-3 flex-none rounded-xl border border-line bg-col px-4 py-3 text-sm leading-relaxed"
+      >
+        {{ z.live.review(w.branch) }}
+      </p>
     }
 
     <div
@@ -171,7 +186,7 @@
                       }
                     </li>
                   } @empty {
-                    <li class="text-dim">{{ t.noStep }}</li>
+                    <li class="text-dim">{{ live ? z.live.noSteps : t.noStep }}</li>
                   }
                 </ol>
               </section>
@@ -183,6 +198,8 @@
                       <q-icon name="target" size="1rem" class="mt-0.5 text-dim" />
                       {{ a }}
                     </li>
+                  } @empty {
+                    <li class="text-dim">{{ z.common.none }}</li>
                   }
                 </ul>
               </section>
@@ -213,7 +230,7 @@
                 <dt>{{ t.branch }}</dt>
                 <dd class="font-mono break-all">{{ tree()?.branch ?? z.common.none }}</dd>
                 <dt>{{ t.scope }}</dt>
-                <dd class="font-mono break-all">{{ k.scope.join(', ') }}</dd>
+                <dd class="font-mono break-all">{{ k.scope.join(', ') || z.common.none }}</dd>
                 <dt>{{ t.deps }}</dt>
                 <dd>
                   @for (d of k.deps; track d) {
@@ -224,6 +241,12 @@
                     {{ z.common.none }}
                   }
                 </dd>
+                @if (live) {
+                  <dt>{{ z.live.tokens }}</dt>
+                  <dd class="tabular-nums">{{ z.live.tokensValue(k.tokens) }}</dd>
+                  <dt>{{ z.live.session }}</dt>
+                  <dd class="font-mono break-all">{{ k.sessionId ?? z.common.none }}</dd>
+                }
                 <dt>{{ t.risk }}</dt>
                 <dd>{{ z.risk[k.risk] }}</dd>
               </dl>
