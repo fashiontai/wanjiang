@@ -47,6 +47,7 @@ const commands: Record<string, (w: Workshop, b: Body) => unknown> = {
   approve: (w, b) => w.decide(str(b, 'id'), true),
   reject: (w, b) => w.decide(str(b, 'id'), false, str(b, 'reason')),
   addProject: (w, b) => w.addProject(str(b, 'path'), str(b, 'note')),
+  setProject: (w, b) => w.setProject(str(b, 'id'), str(b, 'setup')),
   saveGroup: (w, b) => w.saveGroup(obj<GroupDraft>(b, 'draft')),
   saveAgent: (w, b) => w.saveAgent(obj<Agent>(b, 'agent')),
   removeWorktree: (w, b) => w.removeWorktree(str(b, 'id')),

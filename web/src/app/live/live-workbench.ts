@@ -146,6 +146,10 @@ export class LiveWorkbench extends Workbench {
   addProject(path: string) {
     return this.run<{ id: string; dirty: number }>('addProject', { path, note: '' });
   }
+  /** 开工前在工作树里运行的命令，空字符串表示不需要 */
+  setProjectSetup(id: string, setup: string) {
+    return this.run('setProject', { id, setup });
+  }
   checkEngine(id: EngineId) {
     return this.run('checkEngine', { id });
   }

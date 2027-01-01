@@ -5,7 +5,9 @@ import {
   inject,
   input,
   Injector,
+  linkedSignal,
   signal,
+  untracked,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Worktree } from '../../core/model';
@@ -68,6 +70,18 @@ export class WorktreesPage {
     box.value = '';
     this.ui.toast(done.dirty ? zh.live.projectDirty(done.dirty) : zh.live.projectAdded);
     await this.router.navigate(['/worktrees'], { queryParams: { project: done.id } });
+  }
+  // 源是文字，别的事件刷新状态时不会冲掉正在填的内容；带上编号，切换项目时才会重置
+  private readonly saved = computed(() => `${this.current()?.id}\n${this.current()?.setup}`);
+  protected readonly setup = linkedSignal(() => {
+    this.saved();
+    return untracked(this.current)?.setup ?? '';
+  });
+  protected async saveSetup(e: Event, projectId: string) {
+    e.preventDefault();
+    const setup = this.setup().trim();
+    if (!(await this.injector.get(LiveWorkbench).setProjectSetup(projectId, setup))) return;
+    this.ui.toast(setup ? zh.live.setupSaved : zh.live.setupCleared);
   }
   protected countOf(id: string) {
     return this.wb.state().worktrees.filter((w) => w.projectId === id).length;

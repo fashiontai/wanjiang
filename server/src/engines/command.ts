@@ -45,12 +45,12 @@ export const redact = (text: string) => SECRETS.reduce((s, [re, to]) => s.replac
 const OUTPUT_LINES = 12;
 
 /** 日志里只留命令输出的最后几行 */
-export const tail = (output: string) => {
+export const tail = (output: string, max = OUTPUT_LINES) => {
   const lines = output
     .trimEnd()
     .split('\n')
     .filter((l) => l.trim());
-  const shown = lines.slice(-OUTPUT_LINES).map((l) => (l.length > 300 ? `${l.slice(0, 300)}…` : l));
+  const shown = lines.slice(-max).map((l) => (l.length > 300 ? `${l.slice(0, 300)}…` : l));
   return [
     ...(lines.length > shown.length ? [`（前面还有 ${lines.length - shown.length} 行）`] : []),
     ...shown,

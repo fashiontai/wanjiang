@@ -114,7 +114,19 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
         ),
       };
     case 'worktree.created':
-      return { ...s, worktrees: [...s.worktrees, e.worktree] };
+      // 旧记录没有 setup，那些工作树 Agent 多半已经动过，当作初始化过
+      return {
+        ...s,
+        worktrees: [
+          ...s.worktrees,
+          { ...e.worktree, setup: e.worktree.setup === undefined ? '' : e.worktree.setup },
+        ],
+      };
+    case 'worktree.setup':
+      return {
+        ...s,
+        worktrees: s.worktrees.map((w) => (w.id === e.id ? { ...w, setup: e.command } : w)),
+      };
     case 'worktree.removed':
       return { ...s, worktrees: s.worktrees.filter((w) => w.id !== e.id) };
     case 'engine.changed':
@@ -124,13 +136,16 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
       };
     case 'limit.changed':
       return { ...s, limit: e.limit };
-    case 'project.saved':
+    case 'project.saved': {
+      // 旧记录没有 setup
+      const project = { ...e.project, setup: e.project.setup ?? '' };
       return {
         ...s,
-        projects: s.projects.some((p) => p.id === e.project.id)
-          ? s.projects.map((p) => (p.id === e.project.id ? e.project : p))
-          : [...s.projects, e.project],
+        projects: s.projects.some((p) => p.id === project.id)
+          ? s.projects.map((p) => (p.id === project.id ? project : p))
+          : [...s.projects, project],
       };
+    }
     case 'capabilities':
       return { ...s, capabilities: e.list };
     case 'steps':
@@ -143,6 +158,10 @@ export function applyEvent(state: WorkState, e: WorkEvent): WorkState {
     case 'chat':
     case 'turn.input':
     case 'turn.acked':
+      return s;
+    default:
+      // 服务升级后，没刷新的旧页面会收到它不认识的事件，跳过，不能把状态弄丢
+      e satisfies never;
       return s;
   }
 }

@@ -15,7 +15,7 @@ import type {
   WorkState,
 } from '../../shared/model.ts';
 import { applyEvent } from '../../shared/reducer.ts';
-import { NO_PUSH, splitCommand } from './engines/command.ts';
+import { NO_PUSH, redact, splitCommand, tail } from './engines/command.ts';
 import type { EngineAdapter, EngineRun, RunHooks, RunResult } from './engines/engine.ts';
 import { messageOf, UserError } from './errors.ts';
 import {
@@ -23,12 +23,14 @@ import {
   changesSince,
   commitAll,
   inspectRepo,
+  pendingFiles,
   removeWorktree,
   resetWorktree,
   type Tree,
 } from './git.ts';
 import { killTree, listProcs } from './procs.ts';
 import { replay } from './seed.ts';
+import { runSetup, SETUP_MARK } from './setup.ts';
 import type { EventStore } from './store.ts';
 
 export interface NewTask {
@@ -200,7 +202,14 @@ export class Workshop {
     const id = `p-${uid()}`;
     this.emit({
       type: 'project.saved',
-      project: { id, name: dir.split('/').at(-1)!, branch, note: note || dir, path: dir },
+      project: {
+        id,
+        name: dir.split('/').at(-1)!,
+        branch,
+        note: note || dir,
+        path: dir,
+        setup: '',
+      },
     });
     for (const g of this.state.groups.filter((x) => !x.projectId))
       this.emit({
@@ -209,6 +218,16 @@ export class Workshop {
         agents: this.state.agents.filter((a) => a.groupId === g.id),
       });
     return { id, dirty };
+  }
+
+  /** 只影响之后开工的任务 */
+  setProject(id: string, setup: string) {
+    const project = this.state.projects.find((p) => p.id === id);
+    if (!project) throw new UserError('找不到这个项目');
+    const command = setup.trim();
+    if (/[\r\n]/.test(command)) throw new UserError('只能填一行命令，多步可以用 && 连起来');
+    if (command.length > 1000) throw new UserError('命令太长，可以写成仓库里的脚本再调用');
+    this.emit({ type: 'project.saved', project: { ...project, setup: command } });
   }
 
   saveGroup(draft: GroupDraft) {
@@ -428,6 +447,9 @@ export class Workshop {
     this.emit({ type: 'activity', text: '准备工作树' }, id);
     const w = await this.ensureWorktree(id, mode, attempt);
     if (run.stop) return { status: 'interrupted', error: '' };
+    const problem = await this.prepare(run);
+    if (run.stop) return { status: 'interrupted', error: '' };
+    if (problem) return { status: 'failed', error: problem };
 
     const text = this.compose(this.task(id));
     this.emit({ type: 'activity', text: `等待 ${engine.name} 启动` }, id);
@@ -440,7 +462,7 @@ export class Workshop {
         sessionId: this.resumable(this.task(id)),
         model: agent.model && agent.model !== '引擎默认' ? agent.model : null,
         permission: agent.permission,
-        instructions: `${agent.instructions}\n只修改当前目录里的文件。不要提交、推送或切换分支，这些由平台完成。`,
+        instructions: `${agent.instructions}\n只修改当前目录里的文件。不要提交、推送或切换分支，这些由平台完成。${this.worktree(id).setup ? '\n项目的初始化命令已经运行成功，一般不用再安装依赖。' : ''}`,
         env: { ...NO_PUSH, PORT: String(w.port) },
         home: this.home,
         signal: run.abort.signal,
@@ -450,6 +472,64 @@ export class Workshop {
     // 启动期间点了暂停或取消
     if (run.stop) await this.halt(run);
     return run.engine.result;
+  }
+
+  /**
+   * Agent 开工前运行项目的初始化命令，返回失败原因。
+   * 命令不在沙箱里，所以每个工作树只在 Agent 动手前运行；之后再跑，可能执行到它改过的脚本。
+   */
+  private async prepare(run: Live): Promise<string | null> {
+    const id = run.taskId;
+    const w = this.worktree(id);
+    const command = this.state.projects.find((p) => p.id === w.projectId)!.setup;
+    if (w.setup !== null) {
+      if (command && command !== w.setup)
+        this.emit(
+          {
+            type: 'log',
+            level: 'info',
+            text: '初始化命令在这个任务开工后改过，这次没有运行。要用新命令，请选「从起点重来」',
+          },
+          id,
+        );
+      return null;
+    }
+    if (command) {
+      this.emit({ type: 'run.state', state: 'running' }, id);
+      this.emit({ type: 'activity', text: '运行初始化命令' }, id);
+      this.emit({ type: 'log', level: 'cmd', text: redact(command) }, id);
+      const from = Date.now();
+      const { error, output } = await runSetup({
+        command,
+        cwd: w.path,
+        env: { PORT: String(w.port) },
+        signal: run.abort.signal,
+        started: (pid) => writeFileSync(join(this.home, 'pids', String(pid)), SETUP_MARK),
+        progress: (line) => {
+          if (!run.stop)
+            this.emit({ type: 'activity', text: `初始化：${redact(line).slice(0, 80)}` }, id);
+        },
+      });
+      if (run.stop) return null;
+      const shown = redact(tail(output, error ? 40 : undefined));
+      if (shown) this.emit({ type: 'log', level: error ? 'error' : 'info', text: shown }, id);
+      if (error)
+        return `${error}。Agent 没有开工，更多输出见执行日志。\n${redact(tail(output, 5))}`.trim();
+      const seconds = Math.max(1, Math.round((Date.now() - from) / 1000));
+      this.emit({ type: 'log', level: 'ok', text: `初始化完成，用时约 ${seconds} 秒` }, id);
+      const files = await pendingFiles(this.tree(this.task(id), w.path));
+      if (files.length)
+        this.emit(
+          {
+            type: 'log',
+            level: 'warn',
+            text: `初始化命令改动了 ${files.length} 处没有被 Git 忽略的文件，会和 Agent 的改动一起提交：${files.slice(0, 5).join('、')}${files.length > 5 ? ' 等' : ''}`,
+          },
+          id,
+        );
+    }
+    this.emit({ type: 'worktree.setup', id: w.id, command }, id);
+    return null;
   }
 
   private hooks(run: Live, command: string, usedBefore: number): RunHooks {
@@ -581,8 +661,13 @@ export class Workshop {
     const t = this.task(id);
     const old = this.state.worktrees.find((w) => w.taskId === id);
     if (old && existsSync(old.path)) {
-      if (mode === 'fresh')
-        await resetWorktree(this.tree(t, old.path), old.base, `${id.toLowerCase()}-${attempt}`);
+      if (mode === 'fresh') {
+        const { setup } = this.state.projects.find((p) => p.id === t.projectId)!;
+        // 初始化命令会重新跑，被忽略的文件里可能有 Agent 改过的脚本，要一起清掉
+        const backup = `${id.toLowerCase()}-${attempt}`;
+        await resetWorktree(this.tree(t, old.path), old.base, backup, !!setup);
+        this.emit({ type: 'worktree.setup', id: old.id, command: null }, id);
+      }
       return old;
     }
     if (old) throw new UserError('工作树目录不见了，可能被手动删除。请取消这个任务后重新下达');
@@ -605,6 +690,7 @@ export class Workshop {
       port: 4400 + Number(id.slice(2)),
       merged: false,
       path,
+      setup: null,
     };
     this.emit({ type: 'worktree.created', worktree }, id);
     return worktree;
@@ -670,6 +756,9 @@ export class Workshop {
     const t = this.state.tasks.find((x) => x.id === id);
     if (!t) throw new UserError(`找不到任务 ${id}`);
     return t;
+  }
+  private worktree(taskId: string) {
+    return this.state.worktrees.find((w) => w.taskId === taskId)!;
   }
   private agent(id: string): Agent {
     const a = this.state.agents.find((x) => x.id === id);

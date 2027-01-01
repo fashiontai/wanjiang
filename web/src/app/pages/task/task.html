@@ -100,7 +100,10 @@
         role="alert"
       >
         <q-icon name="alert" />
-        {{ k.error }}
+        <span
+          class="max-h-40 min-w-0 overflow-y-auto break-words whitespace-pre-line"
+          [textContent]="k.error"
+        ></span>
       </p>
     }
     @if (approval(); as a) {

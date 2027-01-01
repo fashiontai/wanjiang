@@ -98,12 +98,29 @@ export async function changesSince(tree: Tree, base: string): Promise<FileChange
   return parseDiff(await inTree(tree, args));
 }
 
-/** 回到起点重来。先把现有改动提交并另存为备份引用，不直接丢弃。 */
-export async function resetWorktree(tree: Tree, base: string, backup: string): Promise<void> {
+/** 还没提交的文件，被忽略的不算 */
+export async function pendingFiles(tree: Tree): Promise<string[]> {
+  const out = await inTree(tree, ['status', '--porcelain']);
+  return out
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => l.slice(3));
+}
+
+/**
+ * 回到起点重来。先把现有改动提交并另存为备份引用，不直接丢弃。
+ * ignoredToo 连被忽略的文件（如 node_modules）一起清掉，它们不在备份里。
+ */
+export async function resetWorktree(
+  tree: Tree,
+  base: string,
+  backup: string,
+  ignoredToo = false,
+): Promise<void> {
   const head = await commitAll(tree, base, '重来之前的备份');
   if (head) await inTree(tree, ['update-ref', `refs/qunjiang/backup/${backup}`, head]);
   await inTree(tree, ['reset', '-q', '--hard', base]);
-  await inTree(tree, ['clean', '-fdq']);
+  await inTree(tree, ['clean', ignoredToo ? '-ffdxq' : '-fdq']);
 }
 
 /** 移除工作树目录，分支保留。没提交的改动先提交到分支上，所以总能找回来。 */

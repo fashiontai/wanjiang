@@ -4,7 +4,9 @@
     <p class="text-sm text-dim">{{ live ? z.live.treeNote : t.note }}</p>
   </header>
   <div class="grid min-h-0 flex-1 grid-cols-[18rem_minmax(0,1fr)]">
-    <ul class="grid content-start gap-1.5 overflow-y-auto border-r border-line p-3">
+    <ul
+      class="grid grid-cols-[minmax(0,1fr)] content-start gap-1.5 overflow-y-auto border-r border-line p-3"
+    >
       @for (p of wb.state().projects; track p.id) {
         <li>
           <a
@@ -20,7 +22,7 @@
             <q-icon name="repo" class="text-[#c5a67e]" />
             <span class="min-w-0">
               <b class="block truncate font-semibold">{{ p.name }}</b>
-              <span class="text-dim">{{ p.note }}</span>
+              <span class="block truncate text-dim" [title]="p.note">{{ p.note }}</span>
             </span>
             <span class="ml-auto text-faint tabular-nums">{{ countOf(p.id) }}</span>
           </a>
@@ -46,6 +48,33 @@
       }
     </ul>
     <div class="min-h-0 overflow-auto p-5">
+      @if (live && current(); as p) {
+        <form
+          class="mb-5 grid gap-2 rounded-xl border border-line bg-col p-4 text-sm"
+          (submit)="saveSetup($event, p.id)"
+        >
+          <label class="font-semibold" for="p-setup">{{ z.live.setup }}</label>
+          <div class="flex gap-2">
+            <input
+              #command
+              id="p-setup"
+              class="field flex-1 font-mono"
+              [value]="setup()"
+              (input)="setup.set(command.value)"
+              [placeholder]="z.live.setupHint"
+              aria-describedby="p-setup-note"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="btn" [disabled]="setup().trim() === p.setup">{{ z.common.save }}</button>
+          </div>
+          <p id="p-setup-note" class="leading-relaxed text-dim">
+            {{ z.live.setupNote }}
+            <br />
+            {{ z.live.setupWarn }}
+          </p>
+        </form>
+      }
       @if (rows().length) {
         <table
           class="w-full text-left text-sm [&_td]:border-t [&_td]:border-line [&_td]:px-3 [&_td]:py-3 [&_th]:px-3 [&_th]:pb-2 [&_th]:font-normal [&_th]:text-dim"

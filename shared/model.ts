@@ -39,6 +39,8 @@ export interface Project {
   note: string;
   /** 仓库在本机的绝对路径，演示数据里为空 */
   path: string;
+  /** 开工前在工作树里运行的命令，空字符串表示不需要 */
+  setup: string;
 }
 
 export interface Engine {
@@ -183,6 +185,8 @@ export interface Worktree {
   port: number;
   merged: boolean;
   path: string;
+  /** 这个工作树开工时用的初始化命令。null 表示还没初始化，Agent 也还没动过它 */
+  setup: string | null;
 }
 
 export interface GroupDraft {
@@ -241,6 +245,7 @@ export type EventBody =
   | { type: 'agent.saved'; agent: Agent }
   | { type: 'memory.added'; groupId: string; text: string }
   | { type: 'worktree.created'; worktree: Worktree }
+  | { type: 'worktree.setup'; id: string; command: string | null }
   | { type: 'worktree.removed'; id: string }
   | { type: 'engine.changed'; id: EngineId; patch: EnginePatch }
   | { type: 'limit.changed'; limit: number }

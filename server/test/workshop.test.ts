@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Task } from '../../shared/model.ts';
+import type { Task, WorkEvent } from '../../shared/model.ts';
 import type { EngineAdapter, RunHooks, RunInput, RunResult } from '../src/engines/engine.ts';
 import { listProcs } from '../src/procs.ts';
+import { git } from '../src/git.ts';
 import { createApp } from '../src/http.ts';
+import { replay } from '../src/seed.ts';
 import { EventStore } from '../src/store.ts';
 import { Workshop } from '../src/workshop.ts';
 import { makeRepo } from './helpers.ts';
@@ -85,7 +94,7 @@ async function setup() {
       projectId,
     }).id;
   const task = (id: string, from = w): Task => from.state.tasks.find((t) => t.id === id)!;
-  return { w, open, home, root, repo, runs: engine.runs, create, task };
+  return { w, open, home, root, repo, projectId, runs: engine.runs, create, task };
 }
 
 test('完整一轮：引擎确认后才算运行，结束后由平台提交改动', async () => {
@@ -253,6 +262,142 @@ test('引擎出错时任务失败并给出原因', async () => {
   await until(() => task(id).state === 'failed');
   assert.equal(task(id).error, '额度用完');
   await w.shutdown();
+});
+
+const logs = (w: Workshop, id: string) =>
+  w.state.events.flatMap((e) => (e.type === 'log' && e.taskId === id ? [e.text] : []));
+
+test('初始化命令：先在工作树里跑完，再启动引擎，续接时不重复运行', async () => {
+  const { w, repo, projectId, runs, create, task } = await setup();
+  w.setProject(projectId, ' pwd >> ran.log && echo 装好了 ');
+  const id = create();
+  const run = await until(() => runs[0]);
+  const ran = () => readFileSync(join(run.input.cwd, 'ran.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(ran(), [realpathSync(run.input.cwd)]);
+  assert.equal(existsSync(join(repo, 'ran.log')), false);
+  assert.ok(logs(w, id).some((l) => l === '装好了'));
+  // 没被忽略的文件会混进 Agent 的改动，要提醒
+  assert.ok(logs(w, id).some((l) => /ran\.log/.test(l) && /一起提交/.test(l)));
+  run.hooks.started();
+  run.hooks.acked();
+  await w.pause(id);
+  await until(() => task(id).state === 'paused');
+  // Agent 已经动过工作树，改了命令也不能再跑
+  w.setProject(projectId, 'echo 新命令 >> ran.log');
+  w.resume(id);
+  await until(() => runs[1]);
+  assert.equal(ran().length, 1);
+  assert.ok(logs(w, id).some((l) => /从起点重来/.test(l)));
+  await w.shutdown();
+});
+
+test('初始化命令失败：不启动引擎，说明原因，改好后可以重试', async () => {
+  const { w, projectId, runs, create, task } = await setup();
+  w.setProject(projectId, 'echo 连不上仓库 >&2; exit 3');
+  const id = create();
+  await until(() => task(id).state === 'failed');
+  assert.match(task(id).error!, /退出码 3[\s\S]*连不上仓库/);
+  assert.equal(runs.length, 0);
+  assert.equal(w.state.worktrees[0].setup, null);
+  w.setProject(projectId, 'no-such-tool-here');
+  w.retry(id, 'continue');
+  await until(() => task(id).state === 'failed' && /退出码 127/.test(task(id).error!));
+  w.setProject(projectId, 'true');
+  w.retry(id, 'continue');
+  await until(() => runs[0]);
+  await w.shutdown();
+});
+
+test('初始化过程中可以暂停和取消，命令不残留', async () => {
+  const { w, home, projectId, runs, create, task } = await setup();
+  w.setProject(projectId, 'sleep 71 & sleep 72; true');
+  const left = async () =>
+    (await listProcs()).filter((p) =>
+      /^(sleep 7[12]$|\/bin\/sh -c eval .*sleep 7[12])/.test(p.command),
+    ).length;
+  const id = create();
+  await until(() => task(id).state === 'running');
+  await sleep(200);
+  assert.ok((await left()) >= 2);
+  await w.pause(id);
+  await until(() => task(id).state === 'paused');
+  assert.equal(await left(), 0);
+  w.resume(id);
+  await until(() => task(id).state === 'running');
+  await w.cancel(id);
+  await until(() => task(id).state === 'cancelled');
+  assert.equal(await left(), 0);
+  assert.equal(runs.length, 0);
+  assert.equal(existsSync(join(home, 'worktrees')), true);
+  await w.shutdown();
+});
+
+test('从起点重来：先清掉 Agent 留下的文件，包括被忽略的，再重新初始化', async () => {
+  const { w, repo, projectId, runs, create, task } = await setup();
+  writeFileSync(join(repo, '.gitignore'), 'deps/\n');
+  await git(repo, ['add', '-A']);
+  await git(repo, ['commit', '-q', '-m', 'ignore']);
+  w.setProject(projectId, '[ ! -e deps ] && mkdir deps && echo 干净 > deps/a');
+  const id = create();
+  const run = await until(() => runs[0]);
+  assert.equal(
+    logs(w, id).some((l) => /一起提交/.test(l)),
+    false,
+  );
+  writeFileSync(join(run.input.cwd, 'deps', 'a'), '被 Agent 改过');
+  mkdirSync(join(run.input.cwd, 'deps', 'nested'));
+  await git(join(run.input.cwd, 'deps', 'nested'), ['init', '-q']);
+  run.end({ status: 'failed', error: '停' });
+  await until(() => task(id).state === 'failed');
+  w.retry(id, 'fresh');
+  const again = await until(() => runs[1]);
+  assert.equal(readFileSync(join(again.input.cwd, 'deps', 'a'), 'utf8').trim(), '干净');
+  await w.shutdown();
+});
+
+test('初始化中途服务被强制结束：重启时清掉残留命令，恢复后重新初始化', async () => {
+  const { w, open, home, projectId, runs, create, task } = await setup();
+  w.setProject(projectId, 'true');
+  const id = create();
+  await until(() => runs[0]);
+  await w.shutdown();
+  const orphan = spawn('/bin/sh', ['-c', 'eval "$1"; exit $?', 'qunjiang-setup', 'sleep 73'], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  writeFileSync(join(home, 'pids', String(orphan.pid)), 'qunjiang-setup');
+  const again = await open();
+  assert.equal(
+    (await listProcs()).some((p) => /^(sleep 73$|\/bin\/sh -c eval .*sleep 73)/.test(p.command)),
+    false,
+  );
+  assert.equal(task(id, again).state, 'interrupted');
+  await again.shutdown();
+});
+
+test('初始化命令只接受一行', async () => {
+  const { w, projectId } = await setup();
+  assert.throws(() => w.setProject(projectId, 'a\nb'), /一行/);
+  assert.throws(() => w.setProject('p-none', 'a'), /找不到/);
+  await w.shutdown();
+});
+
+test('遇到不认识的事件时跳过，状态不丢', () => {
+  const event = { type: 'from.future', seq: 9, at: 0, taskId: null, agentId: null };
+  const s = replay([event as unknown as WorkEvent]);
+  assert.equal(s.seq, 9);
+  assert.ok(s.engines.length);
+});
+
+test('旧记录没有初始化字段：项目当作没填，工作树当作已经开工', () => {
+  const at = { seq: 1, at: 0, taskId: null, agentId: null };
+  const old = [
+    { type: 'project.saved', project: { id: 'p' }, ...at },
+    { type: 'worktree.created', worktree: { id: 'w' }, ...at },
+  ] as unknown as WorkEvent[];
+  const s = replay(old);
+  assert.equal(s.projects[0].setup, '');
+  assert.equal(s.worktrees[0].setup, '');
 });
 
 test('接口：令牌、来源和访问地址都要对，断线后按序号补发', async () => {

@@ -105,6 +105,7 @@ export class DemoWorkbench extends Workbench {
             port: Math.max(4309, ...this.state().worktrees.map((w) => w.port)) + 1,
             merged: false,
             path: '',
+            setup: '',
           },
         },
         t,
